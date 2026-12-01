@@ -1,7 +1,7 @@
 {
-  "version": "1.8.0",
-  "name": "RailDraw Signalling v1.8.0",
-  "releaseNotes": "• Clean Theme & Palette: Removed purple colors, blurred glow gradients, and unnecessary decorative icons\n• 16 More Interactive S&T Symbols: Added Home, Starter, Advance Starter, Track Circuit Feed/Relay, Kavach RFID Tag, Derailing Switch, Cable Loop Pit, Data Logger, Battery Bank, Junction Box, Relay Room, Block Instrument, Lightning Arrestor, KM Post, and Buffer Stop (92 total manifest symbols)\n• Direct In-App OTA Updates: Seamless update detection and direct signed APK download without manual file sharing",
+  "version": "1.8.1",
+  "name": "RailDraw Signalling v1.8.1",
+  "releaseNotes": "• Removed Update Checker mock preview toggle (real GitHub updates only)\n• Clean Theme & Palette: Removed purple colors, glow gradients, and decorative icons\n• 16 More Interactive S&T Symbols (92 total manifest symbols)\n• Direct In-App OTA Updates without manual APK sharing",
   "apkUrl": "https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk",
-  "publishedAt": "2026-12-01T17:45:00Z"
+  "publishedAt": "2026-12-01T18:00:00Z"
 }

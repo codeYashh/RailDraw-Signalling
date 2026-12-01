@@ -182,8 +182,7 @@ export async function checkForGitHubUpdates(force: boolean = false): Promise<Upd
           currentVersion: APP_VERSION,
           latestVersion: cleanTag || APP_VERSION,
           releaseName: `RailDraw Signalling v${cleanTag || APP_VERSION}`,
-          releaseNotes:
-            '• Dynamic Theme-Matching Load Screen (Light/Dark)\n• 25 New Official Indian Railways Symbols (70 Total)\n• Direct In-App OTA Update Engine\n• Full AutoCAD DXF & Vector CAD Integration',
+          releaseNotes: `Latest improvements and fixes in RailDraw Signalling v${cleanTag || APP_VERSION}.`,
           publishedAt: now,
           htmlUrl: GITHUB_REPO_URL,
           apkDownloadUrl: GITHUB_RAW_APK_URL,

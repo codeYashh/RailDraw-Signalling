@@ -104,27 +104,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     }
   };
 
-  const handleSimulateUpdateToggle = () => {
-    if (!updateInfo) return;
-    if (updateInfo.isUpdateAvailable) {
-      // Switch to up to date
-      onUpdateInfoChange({
-        ...updateInfo,
-        latestVersion: updateInfo.currentVersion,
-        isUpdateAvailable: false,
-      });
-    } else {
-      // Simulate newer version
-      onUpdateInfoChange({
-        ...updateInfo,
-        latestVersion: '1.5.0',
-        releaseName: 'RailDraw Signalling v1.5.0 (New Feature Pack)',
-        releaseNotes: '• Redesigned Liquid Glass interface with smooth pill buttons\n• Modern streamlined Edit Mode with easy-to-use tabbed details\n• Glitch-free real-time update engine with native APK installer integration\n• Enhanced RDSO CAD vector precision & high-res export',
-        isUpdateAvailable: true,
-      });
-    }
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fadeIn"
@@ -374,16 +353,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           </button>
 
           <div className="flex items-center gap-2">
-            {/* Quick simulation toggle so user can test the update workflow anytime */}
-            <button
-              type="button"
-              onClick={handleSimulateUpdateToggle}
-              title="Test update available UI & flow"
-              className="text-[10px] text-ink-muted hover:text-primary underline px-1 py-0.5"
-            >
-              {isNewAvailable ? 'Show Up-to-Date' : 'Preview Update UI'}
-            </button>
-
             <button
               type="button"
               onClick={() => openExternalUrl(githubRepoUrl)}
