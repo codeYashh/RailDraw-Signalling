@@ -19,7 +19,6 @@ import {
   Minimize2,
   Check,
   MapPin,
-  Sparkles,
 } from 'lucide-react';
 import { DrawingProject, DrawingVariant, PlacedSymbol, SymbolItem } from '../../types/drawing';
 import { CANVAS_CONFIG, UI_LIMITS } from '../../constants/uiConstants';

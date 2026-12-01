@@ -69,7 +69,7 @@ def test_four_similar_diagram_options_and_no_drawn_by_footer():
 def test_apk_hardening_and_version_sync():
     with open(os.path.join(ROOT, "version.json"), "r", encoding="utf-8") as f:
         v = json.load(f)
-    assert v["version"] == "1.7.0"
+    assert v["version"] == "1.8.0"
 
     with open(os.path.join(ROOT, "android", "shell-java", "in", "gov", "railnet", "raildraw", "MainActivity.java"), "r", encoding="utf-8") as f:
         main_java = f.read()
@@ -85,7 +85,8 @@ def test_apk_hardening_and_version_sync():
 
     with open(os.path.join(ROOT, "manifest_native.xml"), "r", encoding="utf-8") as f:
         m_xml = f.read()
-    assert 'android:versionCode="10700"' in m_xml
+    assert 'android:versionCode="10800"' in m_xml
+    assert 'android:versionName="1.8.0"' in m_xml
 
     with open(os.path.join(ROOT, "android", "app", "src", "main", "java", "in", "gov", "railnet", "raildraw", "updater", "GitHubUpdater.kt"), "r", encoding="utf-8") as f:
         updater_kt = f.read()

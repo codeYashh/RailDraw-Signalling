@@ -28,7 +28,7 @@ function getMethodSwatchStyle(method: LayingMethod, isMono: boolean) {
     case 'Culvert crossing':
       return { fill: '#E0F2FE', stroke: '#0284C7', desc: 'Culvert Crossing on GI pipe brackets' };
     case 'Cable Trough':
-      return { fill: '#EDE9FE', stroke: '#6D28D9', desc: 'Precast RCC Cable Trough along formation' };
+      return { fill: '#E2E8F0', stroke: '#475569', desc: 'Precast RCC Cable Trough along formation' };
     case 'Cable Tray':
       return { fill: '#CCFBF1', stroke: '#0F766E', desc: 'Hot-Dip Galvanized Cable Tray' };
     case 'Trenchless-HDD':

@@ -269,7 +269,7 @@ class DrawingRenderer {
         return when (method) {
             LayingMethod.ALONG_BRIDGE, LayingMethod.CABLE_TRAY -> Color.parseColor("#0F766E")
             LayingMethod.CULVERT_CROSSING -> Color.parseColor("#0284C7")
-            LayingMethod.CABLE_TROUGH -> Color.parseColor("#6D28D9")
+            LayingMethod.CABLE_TROUGH -> Color.parseColor("#475569")
             LayingMethod.TRENCHLESS_HDD -> Color.parseColor("#B91C1C")
             LayingMethod.GI_PIPE -> Color.parseColor("#1D4ED8")
             LayingMethod.RCC_PIPE -> Color.parseColor("#475569")
@@ -285,7 +285,7 @@ class DrawingRenderer {
         return when (method) {
             LayingMethod.ALONG_BRIDGE, LayingMethod.CABLE_TRAY -> Color.parseColor("#CCFBF1")
             LayingMethod.CULVERT_CROSSING -> Color.parseColor("#E0F2FE")
-            LayingMethod.CABLE_TROUGH -> Color.parseColor("#EDE9FE")
+            LayingMethod.CABLE_TROUGH -> Color.parseColor("#E2E8F0")
             LayingMethod.TRENCHLESS_HDD -> Color.parseColor("#FEE2E2")
             LayingMethod.GI_PIPE, LayingMethod.HDPE_PIPE -> Color.parseColor("#DBEAFE")
             LayingMethod.RCC_PIPE, LayingMethod.ROAD_CROSSING -> Color.parseColor("#E2E8F0")

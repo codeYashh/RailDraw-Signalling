@@ -440,9 +440,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
             {/* Concrete Precast Trough Modular Texture */}
             <pattern id="troughLidPattern" width="18" height="16" patternUnits="userSpaceOnUse">
-              <rect width="17" height="16" fill="#EDE9FE" stroke="#6D28D9" strokeWidth="0.8" />
-              <line x1="17" y1="0" x2="17" y2="16" stroke="#4C1D95" strokeWidth="1.2" />
-              <circle cx="8.5" cy="8" r="1.2" fill="#7C3AED" />
+              <rect width="17" height="16" fill="#E2E8F0" stroke="#475569" strokeWidth="0.8" />
+              <line x1="17" y1="0" x2="17" y2="16" stroke="#334155" strokeWidth="1.2" />
+              <circle cx="8.5" cy="8" r="1.2" fill="#475569" />
             </pattern>
 
             {/* Standard Dimension Arrowheads */}
@@ -784,7 +784,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   : isCulvert
                   ? '#0284C7'
                   : isTrough
-                  ? '#6D28D9'
+                  ? '#475569'
                   : isTrenchless
                   ? '#B91C1C'
                   : isTrackCross
@@ -800,7 +800,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   : isCulvert
                   ? '#E0F2FE'
                   : isTrough
-                  ? '#EDE9FE'
+                  ? '#E2E8F0'
                   : isTrenchless
                   ? '#FEE2E2'
                   : isTrackCross
@@ -918,12 +918,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                           width={segWidth}
                           height="16"
                           fill="url(#troughLidPattern)"
-                          stroke="#6D28D9"
+                          stroke="#475569"
                           strokeWidth="2"
                           rx="2"
                         />
-                        <line x1={curX} y1={routeY - 3} x2={segEndX} y2={routeY - 3} stroke="#6D28D9" strokeWidth="1" />
-                        <line x1={curX} y1={routeY + 3} x2={segEndX} y2={routeY + 3} stroke="#6D28D9" strokeWidth="1" />
+                        <line x1={curX} y1={routeY - 3} x2={segEndX} y2={routeY - 3} stroke="#475569" strokeWidth="1" />
+                        <line x1={curX} y1={routeY + 3} x2={segEndX} y2={routeY + 3} stroke="#475569" strokeWidth="1" />
                       </g>
                     ) : isTrackCross ? (
                       /* 4. REAL-WORLD TRACK CROSSING: RCC Casing passing directly under Rails & Sleepers */

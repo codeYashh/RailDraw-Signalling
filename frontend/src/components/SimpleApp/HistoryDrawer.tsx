@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { X, Plus, Clock, Trash2, Sparkles } from 'lucide-react';
+import { X, Plus, Clock, Trash2, RefreshCw } from 'lucide-react';
 import { SavedDrawingRecord } from '../../services/storageService';
 import { VandeBharatLogo } from '../Brand/VandeBharatLogo';
 import { Button } from '../ui/Button';
@@ -175,7 +175,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                 onOpenUpdates();
               }}
             >
-              <Sparkles className="w-4 h-4 text-amber-500" />
+              <RefreshCw className="w-4 h-4 text-primary" />
               <span>Check for Updates</span>
               {isUpdateAvailable && (
                 <span className="w-2 h-2 rounded-full bg-status-success animate-ping absolute top-2 right-2" />

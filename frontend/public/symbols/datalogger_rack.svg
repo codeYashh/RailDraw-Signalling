@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 44" width="32" height="44">
+  <rect x="5" y="4" width="22" height="36" rx="2" fill="#0f172a" stroke="#0c2340" stroke-width="1.6"/>
+  <rect x="9" y="9" width="14" height="5" fill="#38bdf8"/>
+  <circle cx="12" cy="20" r="1.6" fill="#22c55e"/>
+  <circle cx="16" cy="20" r="1.6" fill="#22c55e"/>
+  <circle cx="20" cy="20" r="1.6" fill="#f59e0b"/>
+  <line x1="9" y1="27" x2="23" y2="27" stroke="#94a3b8" stroke-width="1.6"/>
+  <text x="16" y="36" font-family="Arial, sans-serif" font-size="5.5" font-weight="bold" text-anchor="middle" fill="#f8fafc">DLOG</text>
+</svg>

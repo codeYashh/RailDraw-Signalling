@@ -43,9 +43,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isDark = false, onFi
       onClick={triggerExit}
       className="fixed inset-0 z-[9999] flex flex-col items-center justify-between py-10 px-6 select-none cursor-pointer overflow-hidden"
       style={{
-        background: isDark
-          ? 'radial-gradient(circle at 50% 44%, #132238 0%, #09111C 68%, #04080E 100%)'
-          : 'radial-gradient(circle at 50% 44%, #FFFFFF 0%, #F1F5F9 60%, #E2E8F0 100%)',
+        background: isDark ? '#09111C' : '#F8FAFC',
         opacity: isExiting ? 0 : 1,
         transform: isExiting ? 'scale(1.06)' : 'scale(1)',
         filter: isExiting ? 'blur(10px)' : 'blur(0px)',
@@ -91,26 +89,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isDark = false, onFi
 
       {/* Center Stage: Logo-Only Liquid Morph */}
       <div className="flex flex-col items-center text-center max-w-sm w-full relative my-auto">
-        {/* Ambient Aurora Halo */}
-        <div
-          className="absolute -top-14 w-72 h-72 rounded-full blur-3xl pointer-events-none"
-          style={{
-            background: isDark
-              ? 'radial-gradient(circle, rgba(56,189,248,0.34) 0%, rgba(249,115,22,0.20) 45%, transparent 72%)'
-              : 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, rgba(249,115,22,0.16) 45%, transparent 72%)',
-            transform:
-              phase === 'orb'
-                ? 'scale(0.45)'
-                : phase === 'settled'
-                ? 'scale(1.12)'
-                : phase === 'morph-out'
-                ? 'scale(1.8)'
-                : 'scale(0.95)',
-            opacity: phase === 'orb' ? 0 : phase === 'morph-out' ? 0 : 0.9,
-            transition: 'transform 700ms cubic-bezier(0.22, 1, 0.36, 1), opacity 600ms ease-out',
-          }}
-        />
-
         {/* Expanding Signal Ripple Ring */}
         <div
           className="absolute w-32 h-32 rounded-full pointer-events-none"
@@ -207,7 +185,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isDark = false, onFi
           <div
             className="h-full rounded-full"
             style={{
-              background: 'linear-gradient(90deg, #F97316 0%, #38BDF8 50%, #16A34A 100%)',
+              background: isDark ? '#38BDF8' : '#0F2942',
               width: phase === 'orb' ? '12%' : phase === 'morph-in' ? '68%' : '100%',
               transition: 'width 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}

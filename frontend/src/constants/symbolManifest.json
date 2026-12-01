@@ -2,7 +2,7 @@
   "standard": "Indian Railways Signal Engineering Manual (IRSEM) & RDSO Standard S&T Symbols",
   "version": "1.0.0",
   "updatedAt": "2026-11-22T01:00:00Z",
-  "totalSymbols": 86,
+  "totalSymbols": 92,
   "symbols": [
     {
       "id": "cls_2aspect",
@@ -2344,6 +2344,171 @@
         "pit"
       ],
       "svgFile": "underground_earth_grid.svg"
+    },
+    {
+      "id": "track_circuit_feed",
+      "name": "Track Circuit Feed End (TF)",
+      "category": "Track & Detection",
+      "description": "DC Track Circuit feed end equipment with choke, resistor, and battery feed connection to rails.",
+      "sourceReference": "IRSEM Part II Ch. 17 / RDSO S&T",
+      "defaultSize": {
+        "width": 44,
+        "height": 36
+      },
+      "anchorPoint": {
+        "x": 22,
+        "y": 10
+      },
+      "version": "1.0.0",
+      "verificationStatus": "NEEDS VERIFICATION",
+      "verifiedBy": null,
+      "verificationDate": null,
+      "verificationNotes": "Awaiting official review against current RDSO / IRSEM Part II amendment",
+      "tags": [
+        "track circuit",
+        "feed",
+        "tf",
+        "detection"
+      ],
+      "svgFile": "track_circuit_feed.svg"
+    },
+    {
+      "id": "track_circuit_relay",
+      "name": "Track Circuit Relay End (TR)",
+      "category": "Track & Detection",
+      "description": "DC Track Circuit relay end (QTA2 / QBAT) connected to insulated track section.",
+      "sourceReference": "IRSEM Part II Ch. 17 / RDSO S&T",
+      "defaultSize": {
+        "width": 44,
+        "height": 36
+      },
+      "anchorPoint": {
+        "x": 22,
+        "y": 10
+      },
+      "version": "1.0.0",
+      "verificationStatus": "NEEDS VERIFICATION",
+      "verifiedBy": null,
+      "verificationDate": null,
+      "verificationNotes": "Awaiting official review against current RDSO / IRSEM Part II amendment",
+      "tags": [
+        "track circuit",
+        "relay",
+        "tr",
+        "detection"
+      ],
+      "svgFile": "track_circuit_relay.svg"
+    },
+    {
+      "id": "kavach_rfid_tag",
+      "name": "Kavach RFID Track Tag (Balise)",
+      "category": "Track & Detection",
+      "description": "Track-mounted RFID transponder tag for Indian Railways Kavach Automatic Train Protection.",
+      "sourceReference": "RDSO/SPN/196/2020 (Kavach ATP)",
+      "defaultSize": {
+        "width": 44,
+        "height": 32
+      },
+      "anchorPoint": {
+        "x": 22,
+        "y": 16
+      },
+      "version": "1.0.0",
+      "verificationStatus": "NEEDS VERIFICATION",
+      "verifiedBy": null,
+      "verificationDate": null,
+      "verificationNotes": "Awaiting official review against current RDSO / IRSEM Part II amendment",
+      "tags": [
+        "kavach",
+        "rfid",
+        "balise",
+        "atp",
+        "track"
+      ],
+      "svgFile": "kavach_rfid_tag.svg"
+    },
+    {
+      "id": "cable_loop_coil",
+      "name": "Spare Cable Coil / Loop Pit",
+      "category": "Markers & Routes",
+      "description": "Underground spare cable coil pit (8m-10m loop) near signals, joints, or track crossings.",
+      "sourceReference": "IRSEM Part II 15.5",
+      "defaultSize": {
+        "width": 44,
+        "height": 32
+      },
+      "anchorPoint": {
+        "x": 22,
+        "y": 16
+      },
+      "version": "1.0.0",
+      "verificationStatus": "NEEDS VERIFICATION",
+      "verifiedBy": null,
+      "verificationDate": null,
+      "verificationNotes": "Awaiting official review against current RDSO / IRSEM Part II amendment",
+      "tags": [
+        "cable",
+        "loop",
+        "coil",
+        "spare",
+        "pit"
+      ],
+      "svgFile": "cable_loop_coil.svg"
+    },
+    {
+      "id": "datalogger_rack",
+      "name": "Data Logger & NMS Rack",
+      "category": "Housing & Enclosures",
+      "description": "Microprocessor-based S&T Fault Diagnostic Data Logger and Network Monitoring rack.",
+      "sourceReference": "RDSO/SPN/145/2005",
+      "defaultSize": {
+        "width": 32,
+        "height": 44
+      },
+      "anchorPoint": {
+        "x": 16,
+        "y": 44
+      },
+      "version": "1.0.0",
+      "verificationStatus": "NEEDS VERIFICATION",
+      "verifiedBy": null,
+      "verificationDate": null,
+      "verificationNotes": "Awaiting official review against current RDSO / IRSEM Part II amendment",
+      "tags": [
+        "datalogger",
+        "nms",
+        "rack",
+        "telemetry"
+      ],
+      "svgFile": "datalogger_rack.svg"
+    },
+    {
+      "id": "battery_bank",
+      "name": "110V / 24V Battery Bank & Charger",
+      "category": "Power & Telecom",
+      "description": "Stationary VRLA / LMLA signalling battery bank and float-cum-boost charger unit.",
+      "sourceReference": "RDSO/SPN/165/2012",
+      "defaultSize": {
+        "width": 40,
+        "height": 34
+      },
+      "anchorPoint": {
+        "x": 20,
+        "y": 34
+      },
+      "version": "1.0.0",
+      "verificationStatus": "NEEDS VERIFICATION",
+      "verifiedBy": null,
+      "verificationDate": null,
+      "verificationNotes": "Awaiting official review against current RDSO / IRSEM Part II amendment",
+      "tags": [
+        "battery",
+        "110v",
+        "24v",
+        "charger",
+        "power"
+      ],
+      "svgFile": "battery_bank.svg"
     }
   ]
 }

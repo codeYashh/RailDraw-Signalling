@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Menu, Sun, Moon, Mic, MicOff, ArrowRight, AlertCircle, Radio, Sparkles } from 'lucide-react';
+import { Menu, Sun, Moon, Mic, MicOff, ArrowRight, AlertCircle, Radio, RefreshCw } from 'lucide-react';
 import { UI_LIMITS } from '../../constants/uiConstants';
 import { DimensionProposal } from '../../services/promptParser';
 import { DrawingProject } from '../../types/drawing';
@@ -53,16 +53,6 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-surface-page text-ink-primary relative overflow-hidden">
-      {/* Ambient Liquid Glow Orbs */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[580px] h-[360px] bg-gradient-to-tr from-primary/20 via-accent/15 to-transparent blur-3xl rounded-full opacity-60"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-40 right-[-10%] w-[420px] h-[320px] bg-gradient-to-tl from-accent/15 via-primary/10 to-transparent blur-3xl rounded-full opacity-50"
-      />
-
       {/* Top Controls Bar with Frosted Glass Header */}
       <header className="glass-header sticky top-0 z-20 px-3 sm:px-5 py-2.5 flex items-center justify-between">
         <button
@@ -96,7 +86,7 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
               title="Check for software updates"
               aria-label="Check for software updates"
             >
-              <Sparkles className="w-4 h-4 text-amber-500" />
+              <RefreshCw className="w-3.5 h-3.5 text-primary" />
               <span className="hidden xs:inline">Updates</span>
               {isUpdateAvailable && (
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping absolute -top-0.5 -right-0.5" />

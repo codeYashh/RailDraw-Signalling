@@ -43,7 +43,7 @@ const MiniPreview: React.FC<{ variant: DrawingVariant }> = ({ variant }) => {
         <line x1="6" y1="9" x2="58" y2="9" stroke="#64748B" strokeWidth="1" strokeDasharray="3,1.5" />
         <line x1="6" y1="15" x2="58" y2="15" stroke="#0C2340" strokeWidth="1.8" />
         <rect x="15" y="13" width="9" height="4" fill="#CCFBF1" stroke="#0F766E" strokeWidth="0.7" />
-        <rect x="34" y="13" width="14" height="4" fill="#EDE9FE" stroke="#6D28D9" strokeWidth="0.7" />
+        <rect x="34" y="13" width="14" height="4" fill="#E2E8F0" stroke="#475569" strokeWidth="0.7" />
         <rect x="5" y="21" width="34" height="13" fill="#F8FAFC" stroke="#0C2340" strokeWidth="0.7" />
         <line x1="5" y1="25" x2="39" y2="25" stroke="#CBD5E1" strokeWidth="0.7" />
         <line x1="5" y1="29" x2="39" y2="29" stroke="#CBD5E1" strokeWidth="0.7" />

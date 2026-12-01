@@ -161,7 +161,7 @@ object GitHubUpdater {
             val remoteVersion = tagSegment.removePrefix("v").removePrefix("V").trim()
             if (remoteVersion.isEmpty()) return null
             if (compareSemver(remoteVersion, installedVersion) <= 0) {
-                return UpdateCheckResult.UpToDate(installedVersion)
+                return null
             }
             val releaseApkUrl =
                 "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tagSegment/app-release.apk"

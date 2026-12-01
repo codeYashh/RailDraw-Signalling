@@ -97,15 +97,7 @@ fun SplashScreen(
         }
     }
 
-    val bgBrush = if (isDark) {
-        Brush.radialGradient(
-            colors = listOf(Color(0xFF13263E), Color(0xFF0A1424), Color(0xFF050B14))
-        )
-    } else {
-        Brush.radialGradient(
-            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFE2E8F0))
-        )
-    }
+    val bgColor = if (isDark) Color(0xFF0A1424) else Color(0xFFF8FAFC)
 
     val glassCardBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.88f)
     val glassBorder = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFCBD5E1)
@@ -118,7 +110,7 @@ fun SplashScreen(
             .fillMaxSize()
             .scale(screenScale.value)
             .alpha(screenAlpha.value)
-            .background(bgBrush)
+            .background(bgColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -238,11 +230,7 @@ fun SplashScreen(
                             .fillMaxHeight()
                             .fillMaxWidth(progressWidth.value)
                             .clip(CircleShape)
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFFF97316), AccentSky, Color(0xFF16A34A))
-                                )
-                            )
+                            .background(if (isDark) AccentSky else RailwayNavy)
                     )
                 }
             }

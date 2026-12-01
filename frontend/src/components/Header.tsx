@@ -5,7 +5,6 @@ import {
   Layers,
   Smartphone,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import { UserRole, DrawingProject } from '../types/drawing';
 import { SAMPLE_PROJECT_REFERENCE, SAMPLE_PROJECT_YARD } from '../constants/railwayData';
@@ -126,7 +125,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="relative min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-chrome-ink hover:bg-white/15 active:bg-white/25 rounded-full border border-white/20 transition-all backdrop-blur-md"
               title="Check for software updates from GitHub"
             >
-              <Sparkles className="w-4 h-4 text-amber-300" />
+              <RefreshCw className="w-4 h-4 text-chrome-ink" />
               <span>Updates</span>
               {isUpdateAvailable && (
                 <span className="w-2.5 h-2.5 rounded-full bg-status-success animate-ping absolute -top-0.5 -right-0.5" />

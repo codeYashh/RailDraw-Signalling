@@ -174,11 +174,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           {/* STATE 1: SMOOTH LOADING WHEEL ROTATION WITH "CHECKING FOR UPDATES..." BELOW */}
           {isChecking ? (
             <div className="py-10 flex flex-col items-center justify-center text-center space-y-5 animate-fadeIn">
-              {/* Premium Rotating Loading Wheel */}
+              {/* Clean Rotating Loading Wheel */}
               <div className="relative w-20 h-20 flex items-center justify-center">
-                {/* Exterior Glow Ring */}
-                <div className="absolute inset-0 rounded-full blur-md bg-gradient-to-tr from-primary/30 via-accent/25 to-sky-400/20 animate-pulse" />
-
                 {/* Smooth Rotating Wheel SVG */}
                 <svg
                   className="w-20 h-20 animate-liquid-spin"
@@ -199,19 +196,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                     cx="40"
                     cy="40"
                     r="32"
-                    stroke="url(#spinner-gradient)"
+                    stroke="currentColor"
                     strokeWidth="5.5"
                     strokeLinecap="round"
                     strokeDasharray="160"
                     strokeDashoffset="110"
+                    className="text-primary"
                   />
-                  <defs>
-                    <linearGradient id="spinner-gradient" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#0F2942" />
-                      <stop offset="0.5" stopColor="#0284C7" />
-                      <stop offset="1" stopColor="#F59E0B" />
-                    </linearGradient>
-                  </defs>
                 </svg>
 
                 {/* Inner Icon */}
@@ -288,7 +279,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
                   <div className="w-full h-2 rounded-full bg-line/50 overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-primary via-sky-500 to-emerald-500 transition-all duration-300 rounded-full"
+                      className="h-full bg-primary transition-all duration-300 rounded-full"
                       style={{ width: `${downloadProgress}%` }}
                     />
                   </div>
