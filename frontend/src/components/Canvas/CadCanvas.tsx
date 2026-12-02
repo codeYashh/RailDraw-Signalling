@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Move, Check, ZoomIn, ZoomOut, Maximize2, Sliders, Tag } from 'lucide-react';
+import { Plus, ZoomIn, ZoomOut, Maximize2, Tag, Undo2 } from 'lucide-react';
 import { DrawingProject, PlacedSymbol, SymbolItem } from '../../types/drawing';
 import { CANVAS_CONFIG } from '../../constants/uiConstants';
 import { RenderInteractiveSymbol } from './InteractiveSymbols';
@@ -15,6 +15,9 @@ interface CadCanvasProps {
   selectedSymbolId?: string | null;
   onSelectSymbol?: (id: string | null) => void;
   onUpdatePlacedSymbols?: (placedSymbols: PlacedSymbol[]) => void;
+  onBeginSymbolDrag?: () => void;
+  canUndo?: boolean;
+  onUndo?: () => void;
   onOpenAddSymbolPicker?: () => void;
   onOpenEditInfo?: (tab?: 'route' | 'segments' | 'cable' | 'titleBlock') => void;
   onOpenSymbolManager?: () => void;
@@ -28,6 +31,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   selectedSymbolId = null,
   onSelectSymbol,
   onUpdatePlacedSymbols,
+  onBeginSymbolDrag,
+  canUndo = false,
+  onUndo,
   onOpenAddSymbolPicker,
   onOpenEditInfo,
   onOpenSymbolManager,
@@ -88,6 +94,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!isEditMode && onToggleEditMode) {
       onToggleEditMode();
     }
+    onBeginSymbolDrag?.();
     onSelectSymbol?.(sym.id);
     const pt = clientToSvgPoint(e.clientX, e.clientY);
     draggingSymRef.current = {
@@ -104,7 +111,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     e.stopPropagation();
     const pt = clientToSvgPoint(e.clientX, e.clientY);
     const nextX = Math.round(Math.min(Math.max(pt.x - drag.dx, 28), VB_WIDTH - 28));
-    const nextY = Math.round(Math.min(Math.max(pt.y - drag.dy, 52), VB_HEIGHT - 74));
+    let nextY = Math.round(Math.min(Math.max(pt.y - drag.dy, 52), VB_HEIGHT - 74));
+
+    // Gentle magnetic snap to Track centerline (128) or Cable Route centerline (206)
+    if (Math.abs(nextY - 128) <= 8) nextY = 128;
+    else if (Math.abs(nextY - 206) <= 8) nextY = 206;
 
     const updated = placedSymbols.map((s) =>
       s.id === drag.id ? { ...s, x: nextX, y: nextY } : s
@@ -319,17 +330,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             <button
               type="button"
               onClick={onOpenSymbolManager}
-              className="liquid-glass-secondary min-h-[38px] px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold shadow-xs transition-all"
+              className="liquid-glass-secondary min-h-[38px] px-3 inline-flex items-center gap-1.5 text-xs font-semibold shadow-xs transition-all"
               title="Manage placed symbols"
             >
               <Tag className="w-3.5 h-3.5 text-accent" />
-              <span>Placed ({placedSymbols.length})</span>
+              <span>List ({placedSymbols.length})</span>
             </button>
           )}
-          {isEditMode && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-ink-muted font-medium px-2 py-0.5 rounded-full bg-surface-card border border-line/50">
-              Drag symbols on sheet to reposition
-            </span>
+          {isEditMode && onUndo && (
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              className="liquid-glass-secondary min-h-[38px] px-3 inline-flex items-center gap-1.5 text-xs font-semibold shadow-xs transition-all disabled:opacity-35"
+              title="Undo last change"
+              aria-label="Undo last change"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span className="hidden xs:inline">Undo</span>
+            </button>
           )}
         </div>
 

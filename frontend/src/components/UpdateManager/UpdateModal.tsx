@@ -9,8 +9,15 @@ import {
   ArrowUpCircle,
   ShieldCheck,
   Check,
+  BarChart3,
 } from 'lucide-react';
-import { UpdateInfo, checkForGitHubUpdates, downloadUpdateApk } from '../../services/updateService';
+import {
+  UpdateInfo,
+  DownloadStats,
+  checkForGitHubUpdates,
+  downloadUpdateApk,
+  fetchDownloadStats,
+} from '../../services/updateService';
 import { openExternalUrl } from '../../services/androidBridge';
 import { VandeBharatLogo } from '../Brand/VandeBharatLogo';
 import { Button } from '../ui/Button';
@@ -34,9 +41,22 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [downloadProgress, setDownloadProgress] = useState<number>(0);
   const [downloadStatusText, setDownloadStatusText] = useState<string>('');
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<'updates' | 'downloads'>('updates');
+  const [downloadStats, setDownloadStats] = useState<DownloadStats | null>(null);
+  const [isLoadingStats, setIsLoadingStats] = useState<boolean>(false);
 
   // Keep track of check state to avoid flash
   const hasCheckedOnOpen = useRef<boolean>(false);
+
+  const loadDownloadStats = async () => {
+    setIsLoadingStats(true);
+    try {
+      const stats = await fetchDownloadStats();
+      setDownloadStats(stats);
+    } finally {
+      setIsLoadingStats(false);
+    }
+  };
 
   const performCheck = async (force: boolean = true) => {
     setIsChecking(true);
@@ -65,10 +85,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     if (isOpen) {
       hasCheckedOnOpen.current = true;
       performCheck(true);
+      loadDownloadStats();
     } else {
       hasCheckedOnOpen.current = false;
       setIsDownloading(false);
       setDownloadSuccess(false);
+      setActiveTab('updates');
     }
   }, [isOpen]);
 
@@ -148,10 +170,121 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           </button>
         </div>
 
+        {/* Updates | Downloads Segmented Tabs */}
+        <div className="px-5 py-2.5 border-b border-line/40 bg-surface-subtle/30 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('updates')}
+            className={`flex-1 min-h-[34px] px-3 py-1 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+              activeTab === 'updates'
+                ? 'liquid-glass-primary shadow-xs'
+                : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover/70'
+            }`}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Updates</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('downloads');
+              if (!downloadStats && !isLoadingStats) loadDownloadStats();
+            }}
+            className={`flex-1 min-h-[34px] px-3 py-1 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+              activeTab === 'downloads'
+                ? 'liquid-glass-primary shadow-xs'
+                : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover/70'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>
+              Downloads{downloadStats ? ` (${downloadStats.combinedTotalDownloads})` : ''}
+            </span>
+          </button>
+        </div>
+
         {/* Content Body */}
         <div className="p-6 overflow-y-auto space-y-4">
-          {/* STATE 1: SMOOTH LOADING WHEEL ROTATION WITH "CHECKING FOR UPDATES..." BELOW */}
-          {isChecking ? (
+          {activeTab === 'downloads' ? (
+            <div className="space-y-4 animate-fadeIn">
+              <div className="p-4 rounded-2xl bg-surface-subtle/80 border border-line/70 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                    Total App Downloads
+                  </div>
+                  <div className="text-3xl font-black text-ink-primary tabular-nums mt-0.5">
+                    {isLoadingStats && !downloadStats
+                      ? '...'
+                      : downloadStats?.combinedTotalDownloads ?? 0}
+                  </div>
+                  <div className="text-[11px] text-ink-muted mt-0.5">
+                    GitHub Releases: {downloadStats?.githubTotalDownloads ?? 0}
+                    {downloadStats && downloadStats.serverTotalDownloads > 0
+                      ? ` • Local Server: ${downloadStats.serverTotalDownloads}`
+                      : ''}
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={loadDownloadStats}
+                  disabled={isLoadingStats}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStats ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </Button>
+              </div>
+
+              {downloadStats?.sourceError && (
+                <div className="p-3 rounded-2xl bg-status-warning-bg border border-status-warning-border text-status-warning text-xs">
+                  {downloadStats.sourceError}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                  Downloads by Release
+                </div>
+                {isLoadingStats && !downloadStats ? (
+                  <div className="py-6 text-center text-xs text-ink-muted">
+                    Loading release download stats from GitHub...
+                  </div>
+                ) : downloadStats && downloadStats.githubReleases.length > 0 ? (
+                  <ul className="divide-y divide-line-subtle border border-line/70 rounded-2xl bg-surface-card overflow-hidden">
+                    {downloadStats.githubReleases.map((rel) => (
+                      <li
+                        key={rel.tag}
+                        className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-ink-primary truncate">
+                            {rel.tag}
+                          </div>
+                          <div className="text-[11px] text-ink-muted truncate">
+                            {rel.assets.map((a) => a.name).join(', ')}
+                            {rel.publishedAt
+                              ? ` • ${new Date(rel.publishedAt).toLocaleDateString()}`
+                              : ''}
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-primary/10 text-primary font-extrabold tabular-nums shrink-0">
+                          {rel.downloads}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="p-4 rounded-2xl border border-dashed border-line text-center text-xs text-ink-muted">
+                    No GitHub Release APK assets found yet.
+                  </div>
+                )}
+              </div>
+
+              <p className="text-[11px] text-ink-muted leading-relaxed">
+                Counts come live from GitHub Releases API (plus your local server when running).
+              </p>
+            </div>
+          ) : isChecking ? (
             <div className="py-10 flex flex-col items-center justify-center text-center space-y-5 animate-fadeIn">
               {/* Clean Rotating Loading Wheel */}
               <div className="relative w-20 h-20 flex items-center justify-center">

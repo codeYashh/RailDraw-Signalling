@@ -69,7 +69,7 @@ def test_four_similar_diagram_options_and_no_drawn_by_footer():
 def test_apk_hardening_and_version_sync():
     with open(os.path.join(ROOT, "version.json"), "r", encoding="utf-8") as f:
         v = json.load(f)
-    assert v["version"] == "1.8.1"
+    assert v["version"] == "1.8.2"
 
     with open(os.path.join(ROOT, "android", "shell-java", "in", "gov", "railnet", "raildraw", "MainActivity.java"), "r", encoding="utf-8") as f:
         main_java = f.read()
@@ -85,8 +85,8 @@ def test_apk_hardening_and_version_sync():
 
     with open(os.path.join(ROOT, "manifest_native.xml"), "r", encoding="utf-8") as f:
         m_xml = f.read()
-    assert 'android:versionCode="10801"' in m_xml
-    assert 'android:versionName="1.8.1"' in m_xml
+    assert 'android:versionCode="10802"' in m_xml
+    assert 'android:versionName="1.8.2"' in m_xml
 
     with open(os.path.join(ROOT, "android", "app", "src", "main", "java", "in", "gov", "railnet", "raildraw", "updater", "GitHubUpdater.kt"), "r", encoding="utf-8") as f:
         updater_kt = f.read()
@@ -124,4 +124,14 @@ def test_play_protect_hardening_no_dropper_permissions():
     with open(os.path.join(ROOT, "android", "shell-java", "in", "gov", "railnet", "raildraw", "RailDrawBridge.java"), "r", encoding="utf-8") as f:
         bridge = f.read()
     assert "downloadAndInstallApk" not in bridge
+
+
+def test_download_tracking_endpoints():
+    from backend.database import record_app_download, get_download_stats
+    before = get_download_stats()["serverTotalDownloads"]
+    res = record_app_download("RailDraw.apk", version="1.8.2", source="pytest")
+    after = get_download_stats()["serverTotalDownloads"]
+    assert res["total"] == before + 1
+    assert after == before + 1
+
 

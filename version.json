@@ -1,7 +1,7 @@
 {
-  "version": "1.8.1",
-  "name": "RailDraw Signalling v1.8.1",
-  "releaseNotes": "• Removed Update Checker mock preview toggle (real GitHub updates only)\n• Clean Theme & Palette: Removed purple colors, glow gradients, and decorative icons\n• 16 More Interactive S&T Symbols (92 total manifest symbols)\n• Direct In-App OTA Updates without manual APK sharing",
+  "version": "1.8.2",
+  "name": "RailDraw Signalling v1.8.2",
+  "releaseNotes": "• App Downloads Counter: Live download stats in Updates -> Downloads (GitHub Releases + server downloads)\n• Smoother Edit Mode: Added 1-tap Undo, Track/Route alignment snap, live symbol scale %, and inline Segments editor\n• Removed frantic pulsing animations and extra clutter from the editing workspace",
   "apkUrl": "https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk",
-  "publishedAt": "2026-12-01T18:00:00Z"
+  "publishedAt": "2026-12-02T06:30:00Z"
 }

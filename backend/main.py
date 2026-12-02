@@ -2,12 +2,21 @@ import os
 import json
 import io
 from typing import List, Dict, Any, Optional
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Response
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse, HTMLResponse, RedirectResponse
+import urllib.request
 
-from backend.database import get_all_projects, get_project_by_id, save_project, delete_project, init_db
+from backend.database import (
+    get_all_projects,
+    get_project_by_id,
+    save_project,
+    delete_project,
+    init_db,
+    record_app_download,
+    get_download_stats,
+)
 from backend.dxf_exporter import create_dxf_drawing
 
 app = FastAPI(
@@ -65,10 +74,20 @@ def index():
 
 @app.get("/RailDraw.apk")
 @app.get("/raildraw-signalling.apk")
-def download_apk():
+def download_apk(request: Request):
     apk_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "RailDraw.apk"))
     if not os.path.exists(apk_path):
         raise HTTPException(status_code=404, detail="RailDraw.apk not found")
+    v_info = get_version_info()
+    try:
+        record_app_download(
+            filename="RailDraw.apk",
+            version=str(v_info.get("version", "1.8.2")),
+            source="server",
+            user_agent=request.headers.get("user-agent", ""),
+        )
+    except Exception:
+        pass
     return FileResponse(
         apk_path,
         media_type="application/vnd.android.package-archive",
@@ -77,6 +96,59 @@ def download_apk():
             "Content-Disposition": 'attachment; filename="RailDraw.apk"',
             "Content-Type": "application/vnd.android.package-archive"
         }
+    )
+
+@app.get("/api/downloads/stats")
+def download_stats():
+    local_stats = get_download_stats()
+    github_releases = []
+    github_total = 0
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/codeYashh/RailDraw-Signalling/releases",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "RailDraw-Backend"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            releases = json.loads(resp.read().decode("utf-8"))
+            for rel in releases:
+                assets = []
+                rel_total = 0
+                for a in rel.get("assets", []):
+                    name = a.get("name", "")
+                    if name.lower().endswith(".apk"):
+                        cnt = int(a.get("download_count", 0) or 0)
+                        rel_total += cnt
+                        assets.append({"name": name, "downloads": cnt})
+                if assets:
+                    github_total += rel_total
+                    github_releases.append({
+                        "tag": rel.get("tag_name", ""),
+                        "name": rel.get("name", ""),
+                        "publishedAt": rel.get("published_at", ""),
+                        "downloads": rel_total,
+                        "assets": assets,
+                    })
+    except Exception:
+        pass
+
+    return {
+        "githubTotalDownloads": github_total,
+        "githubReleases": github_releases,
+        "serverTotalDownloads": local_stats.get("serverTotalDownloads", 0),
+        "serverByVersion": local_stats.get("byVersion", []),
+        "recentServerDownloads": local_stats.get("recent", []),
+        "combinedTotalDownloads": github_total + local_stats.get("serverTotalDownloads", 0),
+    }
+
+@app.post("/api/downloads/track")
+def track_download(request: Request, payload: Optional[Dict[str, Any]] = None):
+    body = payload or {}
+    v_info = get_version_info()
+    return record_app_download(
+        filename=str(body.get("filename", "RailDraw.apk")),
+        version=str(body.get("version", v_info.get("version", "1.8.2"))),
+        source=str(body.get("source", "in_app")),
+        user_agent=request.headers.get("user-agent", ""),
     )
 
 @app.get("/simulator", response_class=HTMLResponse)

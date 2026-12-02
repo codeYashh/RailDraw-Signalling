@@ -19,6 +19,8 @@ import {
   Minimize2,
   Check,
   MapPin,
+  Undo2,
+  Crosshair,
 } from 'lucide-react';
 import { DrawingProject, DrawingVariant, PlacedSymbol, SymbolItem } from '../../types/drawing';
 import { CANVAS_CONFIG, UI_LIMITS } from '../../constants/uiConstants';
@@ -43,6 +45,9 @@ interface ResultWorkspaceProps {
   selectedSymbol: PlacedSymbol | null;
   onSelectSymbol: (id: string | null) => void;
   onUpdatePlacedSymbols: (next: PlacedSymbol[]) => void;
+  onBeginSymbolDrag?: () => void;
+  canUndo?: boolean;
+  onUndo?: () => void;
   onPatchSelectedSymbol: (patch: Partial<PlacedSymbol>) => void;
   onDuplicateSelected: () => void;
   onDeleteSelected: () => void;
@@ -67,6 +72,9 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
   selectedSymbol,
   onSelectSymbol,
   onUpdatePlacedSymbols,
+  onBeginSymbolDrag,
+  canUndo = false,
+  onUndo,
   onPatchSelectedSymbol,
   onDuplicateSelected,
   onDeleteSelected,
@@ -134,12 +142,12 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
             <span className="hidden sm:inline">New Prompt</span>
           </Button>
 
-          {/* Prominent Edit Mode Toggle Button */}
+          {/* Clean Edit Mode Toggle Button */}
           <Button
             variant={isEditMode ? 'accent' : 'secondary'}
             size="sm"
             onClick={onToggleEditMode}
-            className={isEditMode ? 'shadow-md animate-pulse' : 'shadow-xs'}
+            className="shadow-xs"
             title={isEditMode ? 'Finish editing and view drawing' : 'Enter Edit Mode to position symbols or adjust details'}
           >
             {isEditMode ? <Check className="w-4 h-4" /> : <Pencil className="w-4 h-4 text-primary" />}
@@ -244,7 +252,7 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
           className={`w-full bg-surface-card overflow-hidden flex flex-col shadow-xl transition-all shrink-0 ${
             isLandscapeMode
               ? 'rounded-none border-0 h-full'
-              : 'h-[52dvh] sm:h-[60dvh] rounded-3xl border border-line/60'
+              : 'h-[56dvh] sm:h-[62dvh] rounded-3xl border border-line/60'
           }`}
         >
           <CadCanvas
@@ -255,6 +263,9 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
             selectedSymbolId={selectedSymbol?.id ?? null}
             onSelectSymbol={onSelectSymbol}
             onUpdatePlacedSymbols={onUpdatePlacedSymbols}
+            onBeginSymbolDrag={onBeginSymbolDrag}
+            canUndo={canUndo}
+            onUndo={onUndo}
             onOpenAddSymbolPicker={onOpenSymbolPicker}
             onOpenEditInfo={handleOpenEditInfoWithTab}
             onOpenSymbolManager={() => setIsSymbolDrawerOpen(true)}
@@ -275,12 +286,33 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
                   />
                 </div>
               ) : (
-                /* IN EDIT MODE (SYMBOLS TAB): SHOW A COMPACT INSTRUCTION PILL */
+                /* IN EDIT MODE (SYMBOLS TAB): COMPACT ONE-TAP WORKFLOW BAR */
                 <div className="w-full pb-3 shrink-0 animate-fadeIn">
-                  <div className="glass-panel rounded-2xl p-3 sm:p-3.5 border border-line/60 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-                    <div className="flex items-center gap-2 text-ink-secondary">
-                      <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
-                      <span className="font-medium">Tap any symbol to resize, rotate, or duplicate. Drag to reposition.</span>
+                  <div className="glass-panel rounded-2xl p-3 border border-line/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Button variant="primary" size="sm" onClick={onOpenSymbolPicker}>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Symbol</span>
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setIsSymbolDrawerOpen(true)}
+                      >
+                        <Tag className="w-3.5 h-3.5 text-primary" />
+                        <span>Placed ({placedCount})</span>
+                      </Button>
+                      {onUndo && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={!canUndo}
+                          onClick={onUndo}
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                          <span>Undo</span>
+                        </Button>
+                      )}
                     </div>
                     <Button
                       variant="secondary"
@@ -288,7 +320,7 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
                       onClick={() => setEditActiveSection('details')}
                     >
                       <Sliders className="w-3.5 h-3.5 text-primary" />
-                      <span>Edit Written Details</span>
+                      <span>Edit Route &amp; Segments</span>
                     </Button>
                   </div>
                 </div>
@@ -367,7 +399,20 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] font-bold text-ink-muted mr-1 hidden xs:inline">Size:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onPatchSelectedSymbol({
+                    y: Math.abs(selectedSymbol.y - 128) <= 20 ? 206 : 128,
+                  })
+                }
+                className="liquid-glass-secondary min-h-[38px] px-2.5 inline-flex items-center gap-1 text-xs font-bold"
+                aria-label="Snap symbol to Track or Route"
+                title="Align to Track / Cable Route"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-primary" />
+                <span>{Math.abs(selectedSymbol.y - 128) <= 20 ? 'Route' : 'Track'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() =>
@@ -385,6 +430,9 @@ export const ResultWorkspace: React.FC<ResultWorkspaceProps> = ({
               >
                 <Minus className="w-4 h-4" />
               </button>
+              <span className="text-[11px] font-bold text-ink-primary tabular-nums px-1 min-w-[38px] text-center">
+                {Math.round(selectedSymbol.scale * 100)}%
+              </span>
               <button
                 type="button"
                 onClick={() =>

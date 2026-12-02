@@ -92,6 +92,29 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   const [isSymbolPickerOpen, setIsSymbolPickerOpen] = useState<boolean>(false);
   const [isShareSheetOpen, setIsShareSheetOpen] = useState<boolean>(false);
   const [isBusyExport, setIsBusyExport] = useState<boolean>(false);
+  const [undoStack, setUndoStack] = useState<DrawingProject[]>([]);
+
+  const pushUndoSnapshot = useCallback((snapshot: DrawingProject) => {
+    setUndoStack((prev) => [...prev.slice(-19), JSON.parse(JSON.stringify(snapshot))]);
+  }, []);
+
+  const handleUpdateProjectWithUndo = useCallback(
+    (nextProject: DrawingProject) => {
+      pushUndoSnapshot(project);
+      onUpdateProject(nextProject);
+    },
+    [project, onUpdateProject, pushUndoSnapshot]
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      onUpdateProject(last);
+      setSelectedSymbolId(null);
+      return prev.slice(0, -1);
+    });
+  }, [onUpdateProject]);
 
   // Master single-step back navigation for phone gestures, back buttons, and edge swipes
   const handleBack = useCallback((): boolean => {
@@ -339,6 +362,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     setDimensionProposal(null);
     setIsEditMode(false);
     setSelectedSymbolId(null);
+    setUndoStack([]);
     onUpdateProject(nextProject);
 
     const rec = saveDrawingRecord(nextProject, '', promptText.trim());
@@ -534,7 +558,10 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     }
   };
 
-  const handleUpdatePlacedSymbols = (nextSymbols: PlacedSymbol[]) => {
+  const handleUpdatePlacedSymbols = (nextSymbols: PlacedSymbol[], recordUndo: boolean = false) => {
+    if (recordUndo) {
+      pushUndoSnapshot(project);
+    }
     onUpdateProject({ ...project, placedSymbols: nextSymbols });
   };
 
@@ -549,11 +576,11 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
       symbolType: def.type,
       label,
       x: Math.min(260 + offset, 760),
-      y: 138 + (existing.length % 2) * 58,
+      y: 128 + (existing.length % 2) * 78,
       scale: 1.0,
       rotation: 0,
     };
-    handleUpdatePlacedSymbols([...existing, newSym]);
+    handleUpdatePlacedSymbols([...existing, newSym], true);
     setSelectedSymbolId(newSym.id);
     setIsEditMode(true);
     setIsSymbolPickerOpen(false);
@@ -568,7 +595,8 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     handleUpdatePlacedSymbols(
       (project.placedSymbols || []).map((s) =>
         s.id === selectedSymbol.id ? { ...s, ...patch } : s
-      )
+      ),
+      true
     );
   };
 
@@ -580,14 +608,15 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
       x: Math.min(selectedSymbol.x + 36, 910),
       y: Math.min(selectedSymbol.y + 24, 515),
     };
-    handleUpdatePlacedSymbols([...(project.placedSymbols || []), copy]);
+    handleUpdatePlacedSymbols([...(project.placedSymbols || []), copy], true);
     setSelectedSymbolId(copy.id);
   };
 
   const handleDeleteSelected = () => {
     if (!selectedSymbol) return;
     handleUpdatePlacedSymbols(
-      (project.placedSymbols || []).filter((s) => s.id !== selectedSymbol.id)
+      (project.placedSymbols || []).filter((s) => s.id !== selectedSymbol.id),
+      true
     );
     setSelectedSymbolId(null);
   };
@@ -672,7 +701,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
               setSelectedSymbolId(null);
               setScreen('home');
             }}
-            onUpdateProject={onUpdateProject}
+            onUpdateProject={handleUpdateProjectWithUndo}
             onChangeDrawingVariant={handleChangeDrawingVariant}
             isEditMode={isEditMode}
             onToggleEditMode={() => {
@@ -683,7 +712,10 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
             }}
             selectedSymbol={selectedSymbol}
             onSelectSymbol={setSelectedSymbolId}
-            onUpdatePlacedSymbols={handleUpdatePlacedSymbols}
+            onUpdatePlacedSymbols={(next) => handleUpdatePlacedSymbols(next, false)}
+            onBeginSymbolDrag={() => pushUndoSnapshot(project)}
+            canUndo={undoStack.length > 0}
+            onUndo={handleUndo}
             onPatchSelectedSymbol={patchSelectedSymbol}
             onDuplicateSelected={handleDuplicateSelected}
             onDeleteSelected={handleDeleteSelected}

@@ -1,6 +1,7 @@
 import {
   APP_VERSION,
   GITHUB_API_LATEST_RELEASE,
+  GITHUB_API_RELEASES,
   GITHUB_REPO_URL,
   GITHUB_RAW_APK_URL,
   GITHUB_RAW_VERSION_JSON,
@@ -352,4 +353,101 @@ export async function downloadUpdateApk(
     openExternalUrl(safeUrl);
     return { ok: true, message: 'Opening download link in browser' };
   }
+}
+
+export interface ReleaseDownloadEntry {
+  tag: string;
+  name: string;
+  publishedAt: string;
+  downloads: number;
+  assets: { name: string; downloads: number }[];
+}
+
+export interface DownloadStats {
+  githubTotalDownloads: number;
+  githubReleases: ReleaseDownloadEntry[];
+  serverTotalDownloads: number;
+  combinedTotalDownloads: number;
+  fetchedAt: string;
+  sourceError?: string;
+}
+
+export async function fetchDownloadStats(): Promise<DownloadStats> {
+  const fetchedAt = new Date().toISOString();
+  let githubTotalDownloads = 0;
+  const githubReleases: ReleaseDownloadEntry[] = [];
+  let serverTotalDownloads = 0;
+  let sourceError: string | undefined;
+
+  // 1. Fetch GitHub Releases download counts directly (works offline from backend)
+  try {
+    const resp = await fetchWithTimeout(
+      `${GITHUB_API_RELEASES}?per_page=20&_t=${Date.now()}`,
+      {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      },
+      6000
+    );
+    if (resp.ok) {
+      const releases = await resp.json();
+      if (Array.isArray(releases)) {
+        for (const rel of releases) {
+          const assets: { name: string; downloads: number }[] = [];
+          let relTotal = 0;
+          if (Array.isArray(rel.assets)) {
+            for (const a of rel.assets) {
+              if (typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk')) {
+                const cnt = Number(a.download_count) || 0;
+                relTotal += cnt;
+                assets.push({ name: a.name, downloads: cnt });
+              }
+            }
+          }
+          if (assets.length > 0) {
+            githubTotalDownloads += relTotal;
+            githubReleases.push({
+              tag: rel.tag_name || '',
+              name: rel.name || rel.tag_name || '',
+              publishedAt: rel.published_at || '',
+              downloads: relTotal,
+              assets,
+            });
+          }
+        }
+      }
+    } else {
+      sourceError = `GitHub API returned HTTP ${resp.status}`;
+    }
+  } catch {
+    sourceError = 'Could not reach GitHub Releases API (check internet connection).';
+  }
+
+  // 2. Also check local/self-hosted FastAPI backend if running
+  const isNativeAndroidEnv =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'file:' ||
+      window.location.hostname === 'appassets.androidplatform.net' ||
+      Boolean((window as any).AndroidBridge?.isNativeAndroid?.()));
+  if (!isNativeAndroidEnv && typeof window !== 'undefined') {
+    try {
+      const apiUrl = `${window.location.protocol}//${window.location.hostname}:8000/api/downloads/stats`;
+      const res = await fetchWithTimeout(apiUrl, { cache: 'no-store' }, 1500);
+      if (res.ok) {
+        const data = await res.json();
+        serverTotalDownloads = Number(data.serverTotalDownloads) || 0;
+      }
+    } catch {
+      // Backend optional
+    }
+  }
+
+  return {
+    githubTotalDownloads,
+    githubReleases,
+    serverTotalDownloads,
+    combinedTotalDownloads: githubTotalDownloads + serverTotalDownloads,
+    fetchedAt,
+    sourceError,
+  };
 }

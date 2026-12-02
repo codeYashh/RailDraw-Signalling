@@ -65,6 +65,17 @@ def init_db():
         )
     """)
 
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS app_downloads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            filename TEXT NOT NULL,
+            version TEXT NOT NULL,
+            source TEXT NOT NULL,
+            user_agent TEXT,
+            downloaded_at TEXT NOT NULL
+        )
+    """)
+
     conn.commit()
 
     # Check if seed projects exist
@@ -348,6 +359,44 @@ def delete_project(project_id: str, user: str = "Engineer") -> bool:
     conn.commit()
     conn.close()
     return True
+
+def record_app_download(filename: str, version: str = "1.8.2", source: str = "server", user_agent: str = "") -> Dict[str, Any]:
+    conn = get_connection()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    c.execute(
+        "INSERT INTO app_downloads (filename, version, source, user_agent, downloaded_at) VALUES (?, ?, ?, ?, ?)",
+        (filename, version, source, (user_agent or "")[:240], now),
+    )
+    conn.commit()
+    c.execute("SELECT COUNT(*) FROM app_downloads")
+    total = c.fetchone()[0]
+    conn.close()
+    return {"total": total, "recordedAt": now}
+
+def get_download_stats() -> Dict[str, Any]:
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT COUNT(*) FROM app_downloads")
+    total = c.fetchone()[0]
+    c.execute("SELECT version, COUNT(*) as cnt FROM app_downloads GROUP BY version ORDER BY cnt DESC")
+    by_version = [{"version": row["version"], "count": row["cnt"]} for row in c.fetchall()]
+    c.execute("SELECT filename, version, source, downloaded_at FROM app_downloads ORDER BY id DESC LIMIT 10")
+    recent = [
+        {
+            "filename": row["filename"],
+            "version": row["version"],
+            "source": row["source"],
+            "downloadedAt": row["downloaded_at"],
+        }
+        for row in c.fetchall()
+    ]
+    conn.close()
+    return {
+        "serverTotalDownloads": total,
+        "byVersion": by_version,
+        "recent": recent,
+    }
 
 # Initialize on import
 init_db()

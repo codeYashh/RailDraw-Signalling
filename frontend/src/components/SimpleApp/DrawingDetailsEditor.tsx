@@ -1,22 +1,35 @@
 import React, { useState } from 'react';
 import {
-  Pencil,
-  ChevronDown,
-  ChevronUp,
   MapPin,
   Layers,
   FileCheck,
   FileText,
   Sliders,
-  Check,
+  Plus,
+  Trash2,
+  GitBranch,
 } from 'lucide-react';
-import { DrawingProject } from '../../types/drawing';
+import { DrawingProject, LayingMethod, RouteSegment } from '../../types/drawing';
+
+const SEGMENT_LAYING_METHODS: LayingMethod[] = [
+  'Normal Trenching',
+  'Trenchless-HDD',
+  'GI Pipe',
+  'RCC Pipe',
+  'HDPE Pipe',
+  'Track crossing',
+  'Road crossing',
+  'Along Bridge',
+  'Culvert crossing',
+  'Cable Trough',
+  'Cable Tray',
+];
 
 interface DrawingDetailsEditorProps {
   project: DrawingProject;
   onUpdateProject: (updated: DrawingProject) => void;
   className?: string;
-  defaultTab?: 'route' | 'cables' | 'notes' | 'title';
+  defaultTab?: 'route' | 'segments' | 'cables' | 'notes' | 'title';
 }
 
 export const DrawingDetailsEditor: React.FC<DrawingDetailsEditorProps> = ({
@@ -25,7 +38,7 @@ export const DrawingDetailsEditor: React.FC<DrawingDetailsEditorProps> = ({
   className = '',
   defaultTab = 'route',
 }) => {
-  const [activeTab, setActiveTab] = useState<'route' | 'cables' | 'notes' | 'title'>(defaultTab);
+  const [activeTab, setActiveTab] = useState<'route' | 'segments' | 'cables' | 'notes' | 'title'>(defaultTab);
 
   // Compute total length from segments
   const totalLength = project.segments.reduce(
@@ -189,6 +202,33 @@ export const DrawingDetailsEditor: React.FC<DrawingDetailsEditorProps> = ({
     });
   };
 
+  // Handlers for Segments
+  const handleUpdateSegment = (idx: number, patch: Partial<RouteSegment>) => {
+    const updatedSegments = project.segments.map((seg, i) =>
+      i === idx ? { ...seg, ...patch } : seg
+    );
+    onUpdateProject({ ...project, segments: updatedSegments });
+  };
+
+  const handleAddSegment = () => {
+    const nextSeg: RouteSegment = {
+      id: `seg-${Date.now()}`,
+      length: 50,
+      layingMethod: 'Normal Trenching',
+      depth: currentDepth,
+      coverType: currentCover,
+    };
+    onUpdateProject({ ...project, segments: [...project.segments, nextSeg] });
+  };
+
+  const handleRemoveSegment = (idx: number) => {
+    if (project.segments.length <= 1) return;
+    onUpdateProject({
+      ...project,
+      segments: project.segments.filter((_, i) => i !== idx),
+    });
+  };
+
   // Handlers for Title Block
   const handleUpdateMetadata = (key: keyof typeof project.metadata, value: string) => {
     onUpdateProject({
@@ -221,8 +261,8 @@ export const DrawingDetailsEditor: React.FC<DrawingDetailsEditorProps> = ({
         </div>
 
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          Sync Active
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          Live Sync
         </span>
       </div>
 
@@ -239,6 +279,19 @@ export const DrawingDetailsEditor: React.FC<DrawingDetailsEditorProps> = ({
         >
           <MapPin className="w-3.5 h-3.5" />
           <span>Route &amp; Stations</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('segments')}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+            activeTab === 'segments'
+              ? 'liquid-glass-primary shadow-sm'
+              : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover/70'
+          }`}
+        >
+          <GitBranch className="w-3.5 h-3.5" />
+          <span>Segments ({project.segments.length})</span>
         </button>
 
         <button
@@ -340,7 +393,82 @@ export const DrawingDetailsEditor: React.FC<DrawingDetailsEditorProps> = ({
           </div>
         )}
 
-        {/* TAB 2: CABLE & TRENCH SPECIFICATIONS */}
+        {/* TAB 2: ROUTE SEGMENTS */}
+        {activeTab === 'segments' && (
+          <div className="space-y-3 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-ink-secondary">
+                Total: <span className="text-ink-primary font-mono">{totalLength} m</span> across {project.segments.length} segment(s)
+              </span>
+              <button
+                type="button"
+                onClick={handleAddSegment}
+                className="liquid-glass-primary px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Segment</span>
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {project.segments.map((seg, idx) => (
+                <div
+                  key={seg.id || idx}
+                  className="p-2.5 rounded-2xl bg-surface-subtle/60 border border-line/60 grid grid-cols-12 gap-2 items-center"
+                >
+                  <div className="col-span-4 sm:col-span-3">
+                    <label className="block text-[10px] font-bold text-ink-muted mb-0.5">
+                      Length (m)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={seg.length}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (!isNaN(v) && v > 0) handleUpdateSegment(idx, { length: v });
+                      }}
+                      className="w-full min-h-[36px] px-2.5 py-1 text-xs font-bold glass-input rounded-xl text-ink-primary focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                  <div className="col-span-6 sm:col-span-6">
+                    <label className="block text-[10px] font-bold text-ink-muted mb-0.5">
+                      Laying Method
+                    </label>
+                    <select
+                      value={seg.layingMethod}
+                      onChange={(e) =>
+                        handleUpdateSegment(idx, { layingMethod: e.target.value as LayingMethod })
+                      }
+                      className="w-full min-h-[36px] px-2.5 py-1 text-xs font-semibold glass-input rounded-xl text-ink-primary focus:border-primary focus:outline-none"
+                    >
+                      {SEGMENT_LAYING_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-span-2 sm:col-span-3 flex justify-end pt-4">
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSegment(idx)}
+                      disabled={project.segments.length <= 1}
+                      className="w-8 h-8 rounded-full inline-flex items-center justify-center text-ink-muted hover:text-status-error hover:bg-status-error-bg/80 disabled:opacity-30 transition-colors"
+                      aria-label={`Remove segment ${idx + 1}`}
+                      title="Remove segment"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: CABLE & TRENCH SPECIFICATIONS */}
         {activeTab === 'cables' && (
           <div className="space-y-4 animate-fadeIn">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
