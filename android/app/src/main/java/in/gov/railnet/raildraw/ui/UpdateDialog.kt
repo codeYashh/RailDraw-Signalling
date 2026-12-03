@@ -57,7 +57,7 @@ fun UpdateAvailableDialog(
                     lineHeight = 19.sp
                 )
 
-                if (isDownloading) {
+                if (isDownloading || downloadStatus.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     LinearProgressIndicator(
                         progress = { downloadProgress.coerceIn(0f, 1f) },
@@ -87,7 +87,13 @@ fun UpdateAvailableDialog(
                 enabled = !isDownloading,
                 shape = RoundedCornerShape(24.dp)
             ) {
-                Text(if (isDownloading) "Downloading..." else "Update now")
+                Text(
+                    when {
+                        isDownloading -> "Downloading..."
+                        downloadProgress >= 1f && downloadStatus.isNotBlank() -> "Install Update"
+                        else -> "Update now"
+                    }
+                )
             }
         },
         dismissButton = {

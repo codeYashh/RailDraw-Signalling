@@ -9,9 +9,15 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class RailDrawBridge {
     private final MainActivity activity;
@@ -252,6 +258,177 @@ public class RailDrawBridge {
     @JavascriptInterface
     public void openExternalUrl(String url) {
         activity.openUrl(url);
+    }
+
+    static String httpGetText(String urlStr) {
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = urlStr;
+            for (int redirects = 0; redirects < 5; redirects++) {
+                if (currentUrl == null || !currentUrl.startsWith("https://")) {
+                    return null;
+                }
+                conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(7000);
+                conn.setReadTimeout(8000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Cache-Control", "no-cache, no-store");
+                conn.setRequestProperty("User-Agent", "RailDraw-Android-Updater");
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String next = conn.getHeaderField("Location");
+                    URL baseUrl = conn.getURL();
+                    conn.disconnect();
+                    conn = null;
+                    if (next == null || next.trim().isEmpty()) return null;
+                    currentUrl = new URL(baseUrl, next.trim()).toString();
+                    continue;
+                }
+                if (code < 200 || code >= 300) {
+                    return null;
+                }
+                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    sb.append(line).append('\n');
+                }
+                reader.close();
+                return sb.toString().trim();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+        return null;
+    }
+
+    static String checkLatestTagRedirect() {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL("https://github.com/codeYashh/RailDraw-Signalling/releases/latest").openConnection();
+            conn.setRequestMethod("GET");
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(8000);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("User-Agent", "RailDraw-Android-Updater");
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                if (loc != null) {
+                    int idx = loc.lastIndexOf("/tag/");
+                    if (idx >= 0) {
+                        String tag = loc.substring(idx + 5);
+                        int q = tag.indexOf('?');
+                        if (q >= 0) tag = tag.substring(0, q);
+                        tag = tag.trim();
+                        if (!tag.isEmpty()) {
+                            return tag;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private static class UpdateDispatchRunnable implements Runnable {
+        private final MainActivity activity;
+        private final String payloadJson;
+        private final String latestTag;
+
+        UpdateDispatchRunnable(MainActivity activity, String payloadJson, String latestTag) {
+            this.activity = activity;
+            this.payloadJson = payloadJson;
+            this.latestTag = latestTag;
+        }
+
+        private static String escapeJsString(String s) {
+            return (s == null ? "" : s)
+                .replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        }
+
+        @Override
+        public void run() {
+            WebView wv = activity.getWebViewInstance();
+            if (wv == null) return;
+            wv.evaluateJavascript(
+                "if(window.__onNativeUpdateCheckResult){window.__onNativeUpdateCheckResult('"
+                    + escapeJsString(payloadJson) + "','" + escapeJsString(latestTag) + "');}",
+                null
+            );
+        }
+    }
+
+    private static class UpdateCheckRunnable implements Runnable {
+        private final MainActivity activity;
+
+        UpdateCheckRunnable(MainActivity activity) {
+            this.activity = activity;
+        }
+
+        @Override
+        public void run() {
+            long ts = System.currentTimeMillis();
+            String body = httpGetText("https://raw.githubusercontent.com/codeYashh/RailDraw-Signalling/main/version.json?_cb=" + ts);
+            if (body == null || !body.startsWith("{")) {
+                body = httpGetText("https://github.com/codeYashh/RailDraw-Signalling/raw/main/version.json?_cb=" + ts);
+            }
+            if (body == null || !body.startsWith("{")) {
+                body = httpGetText("https://cdn.jsdelivr.net/gh/codeYashh/RailDraw-Signalling@main/version.json?_cb=" + ts);
+            }
+            if (body == null || !body.startsWith("{")) {
+                body = "";
+            }
+            String tag = checkLatestTagRedirect();
+            activity.runOnUiThread(new UpdateDispatchRunnable(activity, body, tag == null ? "" : tag));
+        }
+    }
+
+    @JavascriptInterface
+    public void checkUpdatesNatively() {
+        new Thread(new UpdateCheckRunnable(activity), "RailDraw-Update-Check").start();
+    }
+
+    @JavascriptInterface
+    public String downloadAndInstallApk(final String apkUrl) {
+        if (apkUrl == null || apkUrl.trim().isEmpty()) {
+            return "ERR:Missing APK URL";
+        }
+        if (!apkUrl.trim().startsWith("https://")) {
+            return "ERR:Only HTTPS update downloads are permitted";
+        }
+        boolean started = activity.startInAppApkDownload(apkUrl.trim());
+        return started ? "OK:STARTED" : "OK:ALREADY_RUNNING";
+    }
+
+    @JavascriptInterface
+    public String retryPendingInstall() {
+        boolean launched = UpdateInstaller.retryPendingInstall(activity, activity.getWebViewInstance());
+        return launched ? "OK:LAUNCHED" : "ERR:No pending update APK found";
+    }
+
+    @JavascriptInterface
+    public boolean canInstallPackages() {
+        return Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls();
+    }
+
+    @JavascriptInterface
+    public void openInstallPermissionSettings() {
+        UpdateInstaller.openInstallPermissionSettings(activity);
     }
 
     @JavascriptInterface

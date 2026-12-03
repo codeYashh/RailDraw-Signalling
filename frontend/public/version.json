@@ -1,7 +1,7 @@
 {
-  "version": "1.8.2",
-  "name": "RailDraw Signalling v1.8.2",
-  "releaseNotes": "• App Downloads Counter: Live download stats in Updates -> Downloads (GitHub Releases + server downloads)\n• Smoother Edit Mode: Added 1-tap Undo, Track/Route alignment snap, live symbol scale %, and inline Segments editor\n• Removed frantic pulsing animations and extra clutter from the editing workspace",
+  "version": "1.8.3",
+  "name": "RailDraw Signalling v1.8.3",
+  "releaseNotes": "• True In-App OTA Updates: Downloads, verifies publisher signature, and launches the Android installer directly inside RailDraw without opening Chrome\n• Live 3-step update progress (Download -> Verify -> Install) with automatic permission resume\n• Improved update checker reliability with jsDelivr & GitHub fallback mirrors",
   "apkUrl": "https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk",
-  "publishedAt": "2026-12-02T06:30:00Z"
+  "publishedAt": "2026-12-03T07:15:00Z"
 }

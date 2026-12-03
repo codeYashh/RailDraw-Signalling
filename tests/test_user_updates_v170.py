@@ -69,7 +69,7 @@ def test_four_similar_diagram_options_and_no_drawn_by_footer():
 def test_apk_hardening_and_version_sync():
     with open(os.path.join(ROOT, "version.json"), "r", encoding="utf-8") as f:
         v = json.load(f)
-    assert v["version"] == "1.8.2"
+    assert v["version"] == "1.8.3"
 
     with open(os.path.join(ROOT, "android", "shell-java", "in", "gov", "railnet", "raildraw", "MainActivity.java"), "r", encoding="utf-8") as f:
         main_java = f.read()
@@ -85,8 +85,8 @@ def test_apk_hardening_and_version_sync():
 
     with open(os.path.join(ROOT, "manifest_native.xml"), "r", encoding="utf-8") as f:
         m_xml = f.read()
-    assert 'android:versionCode="10802"' in m_xml
-    assert 'android:versionName="1.8.2"' in m_xml
+    assert 'android:versionCode="10803"' in m_xml
+    assert 'android:versionName="1.8.3"' in m_xml
 
     with open(os.path.join(ROOT, "android", "app", "src", "main", "java", "in", "gov", "railnet", "raildraw", "updater", "GitHubUpdater.kt"), "r", encoding="utf-8") as f:
         updater_kt = f.read()
@@ -109,21 +109,21 @@ def test_home_layout_and_left_swipe_sidebar():
     assert "touchStartX < 50 && dx > 60 && Math.abs(dy) < 80) {\n          handleBack();" not in simple_tsx
 
 
-def test_play_protect_hardening_no_dropper_permissions():
+def test_in_app_ota_installer_and_hardening():
     with open(os.path.join(ROOT, "manifest_native.xml"), "r", encoding="utf-8") as f:
         m_xml = f.read()
-    assert "REQUEST_INSTALL_PACKAGES" not in m_xml
-    assert "ApkFileProvider" not in m_xml
+    assert "REQUEST_INSTALL_PACKAGES" in m_xml
+    assert "ApkFileProvider" in m_xml
     assert 'android:allowBackup="false"' in m_xml
     assert 'android:usesCleartextTraffic="false"' in m_xml
 
     with open(os.path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "r", encoding="utf-8") as f:
         app_xml = f.read()
-    assert "REQUEST_INSTALL_PACKAGES" not in app_xml
+    assert "REQUEST_INSTALL_PACKAGES" in app_xml
 
     with open(os.path.join(ROOT, "android", "shell-java", "in", "gov", "railnet", "raildraw", "RailDrawBridge.java"), "r", encoding="utf-8") as f:
         bridge = f.read()
-    assert "downloadAndInstallApk" not in bridge
+    assert "downloadAndInstallApk" in bridge
 
 
 def test_download_tracking_endpoints():

@@ -43,10 +43,23 @@ public class ApkFileProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
         File file = resolveApkFile(uri);
-        String[] cols = new String[] { "_display_name", "_size" };
+        String[] cols = (projection != null && projection.length > 0)
+            ? projection
+            : new String[] { "_display_name", "_size" };
         MatrixCursor cursor = new MatrixCursor(cols);
         if (file != null && file.exists()) {
-            cursor.addRow(new Object[] { file.getName(), Long.valueOf(file.length()) });
+            Object[] row = new Object[cols.length];
+            for (int i = 0; i < cols.length; i++) {
+                String col = cols[i];
+                if ("_display_name".equals(col)) {
+                    row[i] = file.getName();
+                } else if ("_size".equals(col)) {
+                    row[i] = Long.valueOf(file.length());
+                } else {
+                    row[i] = null;
+                }
+            }
+            cursor.addRow(row);
         }
         return cursor;
     }

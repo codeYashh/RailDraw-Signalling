@@ -1,5 +1,6 @@
 package `in`.gov.railnet.raildraw.updater
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -143,7 +144,12 @@ object GitHubUpdater {
         }
     }
 
-    private fun checkWebLatestReleaseRedirect(installedVersion: String): UpdateCheckResult? {
+    private sealed class RedirectCheck {
+        data class Update(val result: UpdateCheckResult.UpdateAvailable) : RedirectCheck()
+        data object UpToDateConfirmed : RedirectCheck()
+    }
+
+    private fun checkWebLatestReleaseRedirect(installedVersion: String): RedirectCheck? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(WEB_LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
@@ -161,18 +167,20 @@ object GitHubUpdater {
             val remoteVersion = tagSegment.removePrefix("v").removePrefix("V").trim()
             if (remoteVersion.isEmpty()) return null
             if (compareSemver(remoteVersion, installedVersion) <= 0) {
-                return null
+                return RedirectCheck.UpToDateConfirmed
             }
             val releaseApkUrl =
                 "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tagSegment/app-release.apk"
-            UpdateCheckResult.UpdateAvailable(
-                release = ReleaseInfo(
-                    versionName = remoteVersion,
-                    tagName = tagSegment,
-                    releaseNotes = "Latest RailDraw Signalling release ($tagSegment).",
-                    apkUrl = releaseApkUrl
-                ),
-                installedVersion = installedVersion
+            RedirectCheck.Update(
+                UpdateCheckResult.UpdateAvailable(
+                    release = ReleaseInfo(
+                        versionName = remoteVersion,
+                        tagName = tagSegment,
+                        releaseNotes = "Latest RailDraw Signalling release ($tagSegment).",
+                        apkUrl = releaseApkUrl
+                    ),
+                    installedVersion = installedVersion
+                )
             )
         } catch (_: Exception) {
             null
@@ -191,7 +199,17 @@ object GitHubUpdater {
                 }
 
                 // 1. Primary (Zero API rate limit): GitHub web releases/latest redirect -> tag & release APK
-                checkWebLatestReleaseRedirect(installedVersion)?.let { return@withContext it }
+                val webRedirect = checkWebLatestReleaseRedirect(installedVersion)
+                if (webRedirect is RedirectCheck.Update) {
+                    val jsonRes = fetchVersionJson(RAW_VERSION_JSON_URL, installedVersion)
+                        ?: fetchVersionJson(GITHUB_RAW_VERSION_JSON_URL, installedVersion)
+                    if (jsonRes is UpdateCheckResult.UpdateAvailable &&
+                        compareSemver(jsonRes.release.versionName, webRedirect.result.release.versionName) >= 0
+                    ) {
+                        return@withContext jsonRes
+                    }
+                    return@withContext webRedirect.result
+                }
 
                 // 2. Secondary (Zero API rate limit): Direct version.json from raw.githubusercontent.com
                 fetchVersionJson(RAW_VERSION_JSON_URL, installedVersion)?.let { return@withContext it }
@@ -211,6 +229,9 @@ object GitHubUpdater {
 
                 val code = conn.responseCode
                 if (code == 403 || code == 429) {
+                    if (webRedirect is RedirectCheck.UpToDateConfirmed) {
+                        return@withContext UpdateCheckResult.UpToDate(installedVersion)
+                    }
                     val remaining = conn.getHeaderField("X-RateLimit-Remaining")
                     if (remaining == "0" || code == 429) {
                         return@withContext UpdateCheckResult.Error(
@@ -291,6 +312,38 @@ object GitHubUpdater {
             }
         }
 
+    private fun openDownloadConnection(initialUrl: String): HttpURLConnection {
+        var currentUrl = initialUrl.trim()
+        var redirects = 0
+        while (redirects < 8) {
+            if (!currentUrl.startsWith("https://")) {
+                throw Exception("Only HTTPS update downloads are allowed.")
+            }
+            val url = URL(currentUrl)
+            val c = (url.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("User-Agent", "RailDraw-Android-Updater")
+            }
+            val code = c.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val next = c.getHeaderField("Location")
+                c.disconnect()
+                if (next.isNullOrBlank()) {
+                    throw Exception("Invalid redirect from server.")
+                }
+                currentUrl = URL(url, next.trim()).toString()
+                redirects++
+                continue
+            }
+            return c
+        }
+        throw Exception("Too many redirects from update server.")
+    }
+
     suspend fun downloadApk(
         context: Context,
         apkUrl: String,
@@ -298,36 +351,18 @@ object GitHubUpdater {
     ): Result<File> = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            var currentUrl = apkUrl.trim()
-            var redirects = 0
-            while (redirects < 6) {
-                if (!currentUrl.startsWith("https://")) {
-                    return@withContext Result.failure(Exception("Only HTTPS update downloads are allowed."))
-                }
-                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = false
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    setRequestProperty("User-Agent", "RailDraw-Android-Updater")
-                }
-                val code = conn.responseCode
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val next = conn.getHeaderField("Location")
-                    conn.disconnect()
-                    if (next.isNullOrBlank()) {
-                        return@withContext Result.failure(Exception("Invalid redirect from server."))
-                    }
-                    currentUrl = next
-                    redirects++
-                    continue
-                }
-                if (code !in 200..299) {
-                    return@withContext Result.failure(Exception("Download failed (HTTP $code)."))
-                }
-                break
+            var activeConn = openDownloadConnection(apkUrl)
+            conn = activeConn
+            var code = activeConn.responseCode
+            if ((code == 404 || code == 410) && !apkUrl.trim().equals(FALLBACK_APK_URL, ignoreCase = true)) {
+                activeConn.disconnect()
+                activeConn = openDownloadConnection(FALLBACK_APK_URL)
+                conn = activeConn
+                code = activeConn.responseCode
             }
-
-            val activeConn = conn ?: return@withContext Result.failure(Exception("Connection failed."))
+            if (code !in 200..299) {
+                return@withContext Result.failure(Exception("Download failed (HTTP $code)."))
+            }
             val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 activeConn.contentLengthLong
             } else {
@@ -388,6 +423,9 @@ object GitHubUpdater {
                 val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
                 @Suppress("DEPRECATION")
                 val archive = context.packageManager.getPackageArchiveInfo(partFile.absolutePath, PackageManager.GET_SIGNATURES)
+                if (archive?.packageName != null && archive.packageName != context.packageName) {
+                    return@runCatching false
+                }
                 val instSig = installed.signatures?.firstOrNull()?.toByteArray()
                 val archSig = archive?.signatures?.firstOrNull()?.toByteArray()
                 if (instSig != null && archSig != null) {
@@ -444,6 +482,7 @@ object GitHubUpdater {
             )
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri("", contentUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(installIntent)

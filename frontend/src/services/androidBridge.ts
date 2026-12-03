@@ -11,17 +11,58 @@ interface NativeAndroidBridge {
   exitApp?: () => void;
   handleAppExit?: () => void;
   openExternalUrl?: (url: string) => void;
+  checkUpdatesNatively?: () => void;
+  downloadAndInstallApk?: (apkUrl: string) => string;
+  retryPendingInstall?: () => string;
+  canInstallPackages?: () => boolean;
+  openInstallPermissionSettings?: () => void;
 }
 
 declare global {
   interface Window {
     AndroidBridge?: NativeAndroidBridge;
     __onAndroidVoiceResult?: (transcript: string) => void;
+    __onNativeUpdateCheckResult?: (versionJson: string, latestTag: string) => void;
+    __onUpdateDownloadProgress?: (
+      percent: number,
+      status: string,
+      done: boolean,
+      error: boolean,
+      stage?: string
+    ) => void;
   }
 }
 
 export function isAndroidApp(): boolean {
   return typeof window !== 'undefined' && Boolean(window.AndroidBridge);
+}
+
+export function hasInAppUpdater(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidBridge?.downloadAndInstallApk === 'function'
+  );
+}
+
+export function retryPendingApkInstall(): { ok: boolean; message: string } {
+  try {
+    if (typeof window !== 'undefined' && window.AndroidBridge?.retryPendingInstall) {
+      const res = window.AndroidBridge.retryPendingInstall();
+      if (res && res.startsWith('OK:')) {
+        return { ok: true, message: 'Launching Android installer...' };
+      }
+      return { ok: false, message: res ? res.replace(/^ERR:/, '') : 'No pending APK found' };
+    }
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Could not launch installer' };
+  }
+  return { ok: false, message: 'In-app installer is only available in the Android app' };
+}
+
+export function openApkInstallPermissionSettings(): void {
+  try {
+    window.AndroidBridge?.openInstallPermissionSettings?.();
+  } catch {}
 }
 
 /**

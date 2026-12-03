@@ -69,6 +69,7 @@ public class Signature {
     "android/content/pm/PackageInfo.java": """
 package android.content.pm;
 public class PackageInfo {
+    public String packageName;
     public Signature[] signatures;
 }
 """,
@@ -377,6 +378,8 @@ def build_dex(output_dex_path: str):
 
         # 2. Compile our actual Android shell Java sources
         app_java = [
+            os.path.join(src_root, "in", "gov", "railnet", "raildraw", "ApkFileProvider.java"),
+            os.path.join(src_root, "in", "gov", "railnet", "raildraw", "UpdateInstaller.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "UiAction.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "AppWebViewClient.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "MainActivity.java"),
