@@ -12,6 +12,7 @@ interface NativeAndroidBridge {
   handleAppExit?: () => void;
   openExternalUrl?: (url: string) => void;
   checkUpdatesNatively?: () => void;
+  getInstalledAppVersion?: () => string;
   downloadAndInstallApk?: (apkUrl: string) => string;
   retryPendingInstall?: () => string;
   canInstallPackages?: () => boolean;
@@ -35,6 +36,16 @@ declare global {
 
 export function isAndroidApp(): boolean {
   return typeof window !== 'undefined' && Boolean(window.AndroidBridge);
+}
+
+export function getInstalledAppVersion(fallback: string): string {
+  try {
+    const v = window.AndroidBridge?.getInstalledAppVersion?.();
+    if (v && v.trim()) {
+      return v.trim().replace(/^v/i, '');
+    }
+  } catch {}
+  return fallback;
 }
 
 export function hasInAppUpdater(): boolean {

@@ -9,6 +9,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -45,6 +47,8 @@ object GitHubUpdater {
         "https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/main/version.json"
     private const val GITHUB_RAW_VERSION_JSON_URL =
         "https://github.com/$REPO_OWNER/$REPO_NAME/raw/main/version.json"
+    private const val JSDELIVR_VERSION_JSON_URL =
+        "https://cdn.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@main/version.json"
     private const val WEB_LATEST_RELEASE_URL =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
     private const val LATEST_RELEASE_URL =
@@ -110,8 +114,8 @@ object GitHubUpdater {
             val url = URL("$urlStr${sep}_cb=${System.currentTimeMillis()}")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 8_000
-                readTimeout = 10_000
+                connectTimeout = 5_000
+                readTimeout = 6_000
                 useCaches = false
                 setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
                 setRequestProperty("User-Agent", "RailDraw-Android/$installedVersion")
@@ -155,8 +159,8 @@ object GitHubUpdater {
             conn = (URL(WEB_LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
-                connectTimeout = 8_000
-                readTimeout = 10_000
+                connectTimeout = 5_000
+                readTimeout = 6_000
                 setRequestProperty("User-Agent", "RailDraw-Android/$installedVersion")
             }
             val code = conn.responseCode
@@ -198,24 +202,50 @@ object GitHubUpdater {
                     markAutoChecked(context)
                 }
 
-                // 1. Primary (Zero API rate limit): GitHub web releases/latest redirect -> tag & release APK
-                val webRedirect = checkWebLatestReleaseRedirect(installedVersion)
-                if (webRedirect is RedirectCheck.Update) {
-                    val jsonRes = fetchVersionJson(RAW_VERSION_JSON_URL, installedVersion)
-                        ?: fetchVersionJson(GITHUB_RAW_VERSION_JSON_URL, installedVersion)
-                    if (jsonRes is UpdateCheckResult.UpdateAvailable &&
-                        compareSemver(jsonRes.release.versionName, webRedirect.result.release.versionName) >= 0
-                    ) {
-                        return@withContext jsonRes
-                    }
-                    return@withContext webRedirect.result
+                // 1. Run zero-rate-limit mirrors in parallel for fast, resilient detection
+                var webRedirect: RedirectCheck? = null
+                var rawJsonRes: UpdateCheckResult? = null
+                var ghRawJsonRes: UpdateCheckResult? = null
+                var jsdelivrRes: UpdateCheckResult? = null
+                coroutineScope {
+                    val dWeb = async(Dispatchers.IO) { checkWebLatestReleaseRedirect(installedVersion) }
+                    val dRaw = async(Dispatchers.IO) { fetchVersionJson(RAW_VERSION_JSON_URL, installedVersion) }
+                    val dGhRaw = async(Dispatchers.IO) { fetchVersionJson(GITHUB_RAW_VERSION_JSON_URL, installedVersion) }
+                    val dCdn = async(Dispatchers.IO) { fetchVersionJson(JSDELIVR_VERSION_JSON_URL, installedVersion) }
+                    webRedirect = dWeb.await()
+                    rawJsonRes = dRaw.await()
+                    ghRawJsonRes = dGhRaw.await()
+                    jsdelivrRes = dCdn.await()
                 }
 
-                // 2. Secondary (Zero API rate limit): Direct version.json from raw.githubusercontent.com
-                fetchVersionJson(RAW_VERSION_JSON_URL, installedVersion)?.let { return@withContext it }
+                val jsonUpdates = listOfNotNull(
+                    rawJsonRes as? UpdateCheckResult.UpdateAvailable,
+                    ghRawJsonRes as? UpdateCheckResult.UpdateAvailable,
+                    jsdelivrRes as? UpdateCheckResult.UpdateAvailable
+                )
+                val bestJsonUpdate = jsonUpdates.maxWithOrNull { a, b ->
+                    compareSemver(a.release.versionName, b.release.versionName)
+                }
 
-                // 3. Tertiary (Zero API rate limit): Direct github.com raw version.json mirror
-                fetchVersionJson(GITHUB_RAW_VERSION_JSON_URL, installedVersion)?.let { return@withContext it }
+                val redirectSnapshot = webRedirect
+                if (redirectSnapshot is RedirectCheck.Update) {
+                    if (bestJsonUpdate != null &&
+                        compareSemver(bestJsonUpdate.release.versionName, redirectSnapshot.result.release.versionName) >= 0
+                    ) {
+                        return@withContext bestJsonUpdate
+                    }
+                    return@withContext redirectSnapshot.result
+                }
+
+                if (bestJsonUpdate != null) {
+                    return@withContext bestJsonUpdate
+                }
+
+                val anyUpToDate = listOf(rawJsonRes, ghRawJsonRes, jsdelivrRes)
+                    .firstOrNull { it is UpdateCheckResult.UpToDate }
+                if (anyUpToDate != null) {
+                    return@withContext anyUpToDate
+                }
 
                 // 4. Last-resort fallback: GitHub REST API
                 val url = URL(LATEST_RELEASE_URL)
@@ -229,7 +259,7 @@ object GitHubUpdater {
 
                 val code = conn.responseCode
                 if (code == 403 || code == 429) {
-                    if (webRedirect is RedirectCheck.UpToDateConfirmed) {
+                    if (redirectSnapshot is RedirectCheck.UpToDateConfirmed) {
                         return@withContext UpdateCheckResult.UpToDate(installedVersion)
                     }
                     val remaining = conn.getHeaderField("X-RateLimit-Remaining")

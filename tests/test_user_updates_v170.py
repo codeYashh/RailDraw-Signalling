@@ -91,6 +91,7 @@ def test_apk_hardening_and_version_sync():
     with open(os.path.join(ROOT, "android", "app", "src", "main", "java", "in", "gov", "railnet", "raildraw", "updater", "GitHubUpdater.kt"), "r", encoding="utf-8") as f:
         updater_kt = f.read()
     assert "RAW_VERSION_JSON_URL" in updater_kt
+    assert "JSDELIVR_VERSION_JSON_URL" in updater_kt
     assert "WEB_LATEST_RELEASE_URL" in updater_kt
     assert updater_kt.index("checkWebLatestReleaseRedirect(installedVersion)") < updater_kt.index("URL(LATEST_RELEASE_URL)")
     assert updater_kt.index("fetchVersionJson(RAW_VERSION_JSON_URL") < updater_kt.index("URL(LATEST_RELEASE_URL)")
@@ -124,6 +125,8 @@ def test_in_app_ota_installer_and_hardening():
     with open(os.path.join(ROOT, "android", "shell-java", "in", "gov", "railnet", "raildraw", "RailDrawBridge.java"), "r", encoding="utf-8") as f:
         bridge = f.read()
     assert "downloadAndInstallApk" in bridge
+    assert "getInstalledAppVersion" in bridge
+    assert "MirrorFetchRunnable" in bridge
 
 
 def test_download_tracking_endpoints():

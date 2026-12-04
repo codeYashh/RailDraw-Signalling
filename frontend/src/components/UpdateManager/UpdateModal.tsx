@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Download,
   ExternalLink,
@@ -53,56 +53,74 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [downloadStats, setDownloadStats] = useState<DownloadStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState<boolean>(false);
 
-  // Keep track of check state to avoid flash
-  const hasCheckedOnOpen = useRef<boolean>(false);
-
-  const loadDownloadStats = async () => {
+  const loadDownloadStats = useCallback(async (forceRefresh: boolean = false) => {
     setIsLoadingStats(true);
     try {
-      const stats = await fetchDownloadStats();
+      const stats = await fetchDownloadStats(forceRefresh);
       setDownloadStats(stats);
     } finally {
       setIsLoadingStats(false);
     }
-  };
+  }, []);
 
-  const performCheck = async (force: boolean = true) => {
-    setIsChecking(true);
-    setErrorMessage(null);
-    setDownloadSuccess(false);
-    setIsDownloading(false);
-    setInstallStage('idle');
+  const performCheck = useCallback(
+    async (force: boolean = true) => {
+      setIsChecking(true);
+      setErrorMessage(null);
+      setDownloadSuccess(false);
+      setIsDownloading(false);
+      setInstallStage('idle');
 
-    // Guaranteed minimum display time of 1300ms so the wheel rotates smoothly without glitching or flashing
-    const minDelay = new Promise((resolve) => setTimeout(resolve, 1300));
+      // Short minimum display time (300ms) so the spinner feels responsive without flashing
+      const minDelay = new Promise((resolve) => setTimeout(resolve, 300));
 
-    try {
-      const [result] = await Promise.all([
-        checkForGitHubUpdates(force),
-        minDelay,
-      ]);
-      onUpdateInfoChange(result);
-    } catch {
-      await minDelay;
-      setErrorMessage('Could not connect to update servers. Check your connection or try again.');
-    } finally {
-      setIsChecking(false);
-    }
-  };
+      try {
+        const [result] = await Promise.all([
+          checkForGitHubUpdates(force),
+          minDelay,
+        ]);
+        onUpdateInfoChange(result);
+      } catch {
+        await minDelay;
+        setErrorMessage('Could not connect to update servers. Check your connection or try again.');
+      } finally {
+        setIsChecking(false);
+      }
+    },
+    [onUpdateInfoChange]
+  );
 
   useEffect(() => {
-    if (isOpen) {
-      hasCheckedOnOpen.current = true;
-      performCheck(true);
-      loadDownloadStats();
-    } else {
-      hasCheckedOnOpen.current = false;
-      setIsDownloading(false);
-      setDownloadSuccess(false);
-      setInstallStage('idle');
-      setActiveTab('updates');
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    let cancelled = false;
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 300));
+
+    Promise.all([checkForGitHubUpdates(true), minDelay])
+      .then(([result]) => {
+        if (cancelled) return;
+        onUpdateInfoChange(result);
+        setErrorMessage(null);
+        setIsChecking(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setErrorMessage('Could not connect to update servers. Check your connection or try again.');
+        setIsChecking(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, onUpdateInfoChange]);
+
+  const handleClose = () => {
+    setIsDownloading(false);
+    setDownloadSuccess(false);
+    setInstallStage('idle');
+    setActiveTab('updates');
+    setIsChecking(true);
+    onClose();
+  };
 
   // Listen for automatic installer launch after user returns from Android Unknown Apps permission screen
   useEffect(() => {
@@ -353,7 +371,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="liquid-glass-icon-btn min-h-[36px] min-w-[36px] p-1.5"
             aria-label="Close update checker"
           >
@@ -418,7 +436,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={loadDownloadStats}
+                  onClick={() => loadDownloadStats(true)}
                   disabled={isLoadingStats}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStats ? 'animate-spin' : ''}`} />
@@ -672,7 +690,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <Button
                   variant="primary"
                   className="w-full"
-                  onClick={onClose}
+                  onClick={handleClose}
                 >
                   <span>OK, Got It</span>
                 </Button>

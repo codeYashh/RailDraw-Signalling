@@ -2,6 +2,7 @@ package in.gov.railnet.raildraw;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.pm.PackageInfo;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -18,6 +19,11 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class RailDrawBridge {
     private final MainActivity activity;
@@ -271,8 +277,8 @@ public class RailDrawBridge {
                 conn = (HttpURLConnection) new URL(currentUrl).openConnection();
                 conn.setRequestMethod("GET");
                 conn.setInstanceFollowRedirects(false);
-                conn.setConnectTimeout(7000);
-                conn.setReadTimeout(8000);
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(5000);
                 conn.setUseCaches(false);
                 conn.setRequestProperty("Cache-Control", "no-cache, no-store");
                 conn.setRequestProperty("User-Agent", "RailDraw-Android-Updater");
@@ -313,8 +319,8 @@ public class RailDrawBridge {
             conn = (HttpURLConnection) new URL("https://github.com/codeYashh/RailDraw-Signalling/releases/latest").openConnection();
             conn.setRequestMethod("GET");
             conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(7000);
-            conn.setReadTimeout(8000);
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(5000);
             conn.setUseCaches(false);
             conn.setRequestProperty("User-Agent", "RailDraw-Android-Updater");
             int code = conn.getResponseCode();
@@ -373,6 +379,64 @@ public class RailDrawBridge {
         }
     }
 
+    private static final AtomicBoolean IS_CHECKING_UPDATES = new AtomicBoolean(false);
+
+    private static class MirrorFetchRunnable implements Runnable {
+        private final String url;
+        private final AtomicReference<String> targetRef;
+        private final CountDownLatch jsonLatch;
+        private final AtomicInteger pendingMirrors;
+
+        MirrorFetchRunnable(
+            String url,
+            AtomicReference<String> targetRef,
+            CountDownLatch jsonLatch,
+            AtomicInteger pendingMirrors
+        ) {
+            this.url = url;
+            this.targetRef = targetRef;
+            this.jsonLatch = jsonLatch;
+            this.pendingMirrors = pendingMirrors;
+        }
+
+        @Override
+        public void run() {
+            try {
+                String res = httpGetText(url);
+                if (res != null && res.startsWith("{")) {
+                    targetRef.compareAndSet(null, res);
+                    jsonLatch.countDown();
+                }
+            } finally {
+                if (pendingMirrors.decrementAndGet() <= 0) {
+                    jsonLatch.countDown();
+                }
+            }
+        }
+    }
+
+    private static class TagFetchRunnable implements Runnable {
+        private final AtomicReference<String> tagRef;
+        private final CountDownLatch tagLatch;
+
+        TagFetchRunnable(AtomicReference<String> tagRef, CountDownLatch tagLatch) {
+            this.tagRef = tagRef;
+            this.tagLatch = tagLatch;
+        }
+
+        @Override
+        public void run() {
+            try {
+                String res = checkLatestTagRedirect();
+                if (res != null && !res.isEmpty()) {
+                    tagRef.set(res);
+                }
+            } finally {
+                tagLatch.countDown();
+            }
+        }
+    }
+
     private static class UpdateCheckRunnable implements Runnable {
         private final MainActivity activity;
 
@@ -382,24 +446,82 @@ public class RailDrawBridge {
 
         @Override
         public void run() {
-            long ts = System.currentTimeMillis();
-            String body = httpGetText("https://raw.githubusercontent.com/codeYashh/RailDraw-Signalling/main/version.json?_cb=" + ts);
-            if (body == null || !body.startsWith("{")) {
-                body = httpGetText("https://github.com/codeYashh/RailDraw-Signalling/raw/main/version.json?_cb=" + ts);
+            try {
+                long ts = System.currentTimeMillis();
+                long deadlineMs = System.currentTimeMillis() + 5000L;
+                final AtomicReference<String> rawJsonRef = new AtomicReference<String>(null);
+                final AtomicReference<String> cdnJsonRef = new AtomicReference<String>(null);
+                final AtomicReference<String> ghRawJsonRef = new AtomicReference<String>(null);
+                final AtomicReference<String> tagRef = new AtomicReference<String>("");
+                final CountDownLatch jsonLatch = new CountDownLatch(1);
+                final CountDownLatch tagLatch = new CountDownLatch(1);
+                final AtomicInteger pendingMirrors = new AtomicInteger(3);
+
+                new Thread(new MirrorFetchRunnable(
+                    "https://raw.githubusercontent.com/codeYashh/RailDraw-Signalling/main/version.json?_cb=" + ts,
+                    rawJsonRef,
+                    jsonLatch,
+                    pendingMirrors
+                ), "RailDraw-Chk-Raw").start();
+
+                new Thread(new MirrorFetchRunnable(
+                    "https://cdn.jsdelivr.net/gh/codeYashh/RailDraw-Signalling@main/version.json?_cb=" + ts,
+                    cdnJsonRef,
+                    jsonLatch,
+                    pendingMirrors
+                ), "RailDraw-Chk-Cdn").start();
+
+                new Thread(new MirrorFetchRunnable(
+                    "https://github.com/codeYashh/RailDraw-Signalling/raw/main/version.json?_cb=" + ts,
+                    ghRawJsonRef,
+                    jsonLatch,
+                    pendingMirrors
+                ), "RailDraw-Chk-GhRaw").start();
+
+                new Thread(new TagFetchRunnable(tagRef, tagLatch), "RailDraw-Chk-Tag").start();
+
+                // Wait for first valid version.json (or all mirrors to fail), then wait briefly for tag redirect
+                long rem1 = Math.max(200L, deadlineMs - System.currentTimeMillis());
+                jsonLatch.await(rem1, TimeUnit.MILLISECONDS);
+                if (rawJsonRef.get() == null) {
+                    // Brief grace window so fresh raw.githubusercontent.com can beat CDN cache if close behind
+                    Thread.sleep(150L);
+                }
+                long rem2 = Math.max(100L, deadlineMs - System.currentTimeMillis());
+                tagLatch.await(rem2, TimeUnit.MILLISECONDS);
+
+                String body = rawJsonRef.get();
+                if (body == null) body = ghRawJsonRef.get();
+                if (body == null) body = cdnJsonRef.get();
+                if (body == null) body = "";
+
+                String tag = tagRef.get();
+                activity.runOnUiThread(new UpdateDispatchRunnable(activity, body, tag == null ? "" : tag));
+            } catch (Throwable ignored) {
+                activity.runOnUiThread(new UpdateDispatchRunnable(activity, "", ""));
+            } finally {
+                IS_CHECKING_UPDATES.set(false);
             }
-            if (body == null || !body.startsWith("{")) {
-                body = httpGetText("https://cdn.jsdelivr.net/gh/codeYashh/RailDraw-Signalling@main/version.json?_cb=" + ts);
-            }
-            if (body == null || !body.startsWith("{")) {
-                body = "";
-            }
-            String tag = checkLatestTagRedirect();
-            activity.runOnUiThread(new UpdateDispatchRunnable(activity, body, tag == null ? "" : tag));
         }
     }
 
     @JavascriptInterface
+    public String getInstalledAppVersion() {
+        try {
+            PackageInfo info = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+            if (info != null && info.versionName != null && !info.versionName.trim().isEmpty()) {
+                return info.versionName.trim();
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    @JavascriptInterface
     public void checkUpdatesNatively() {
+        if (!IS_CHECKING_UPDATES.compareAndSet(false, true)) {
+            return;
+        }
         new Thread(new UpdateCheckRunnable(activity), "RailDraw-Update-Check").start();
     }
 

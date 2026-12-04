@@ -8,6 +8,7 @@ import {
   GITHUB_REPO_OWNER,
   GITHUB_REPO_NAME,
 } from '../constants/version';
+import { getInstalledAppVersion } from './androidBridge';
 
 export type UpdateInstallStage =
   | 'idle'
@@ -35,6 +36,23 @@ export interface UpdateInfo {
 const STORAGE_KEY_UPDATE = 'raildraw_latest_update_info';
 const STORAGE_KEY_LAST_CHECK = 'raildraw_update_last_check_time';
 const JSDELIVR_VERSION_JSON = `https://cdn.jsdelivr.net/gh/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}@main/version.json`;
+const BACKGROUND_CHECK_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const STATS_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+
+const getEffectiveInstalledVersion = (): string => getInstalledAppVersion(APP_VERSION);
+
+const persistUpdateInfo = (info: UpdateInfo, now: string): void => {
+  try {
+    localStorage.setItem(STORAGE_KEY_UPDATE, JSON.stringify(info));
+    localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
+  } catch {}
+};
+
+const isNativeAndroidEnvironment = (): boolean =>
+  typeof window !== 'undefined' &&
+  (window.location.protocol === 'file:' ||
+    window.location.hostname === 'appassets.androidplatform.net' ||
+    Boolean((window as any).AndroidBridge?.isNativeAndroid?.()));
 
 export function compareSemver(v1: string, v2: string): number {
   const clean1 = (v1 || '').trim().replace(/^v/i, '').split('-')[0].trim();
@@ -67,8 +85,9 @@ const normalizeApkUrl = (rawUrl: string | undefined, isNative: boolean): string 
 };
 
 let inflightNativeCheck: Promise<UpdateInfo | null> | null = null;
+let inflightFullCheck: Promise<UpdateInfo> | null = null;
 
-const checkViaNativeAndroidBridge = (now: string): Promise<UpdateInfo | null> => {
+const checkViaNativeAndroidBridge = (now: string, installedVersion: string): Promise<UpdateInfo | null> => {
   if (typeof window === 'undefined' || typeof window.AndroidBridge?.checkUpdatesNatively !== 'function') {
     return Promise.resolve(null);
   }
@@ -87,7 +106,7 @@ const checkViaNativeAndroidBridge = (now: string): Promise<UpdateInfo | null> =>
       resolve(info);
     };
 
-    const timer = window.setTimeout(() => finish(null), 10000);
+    const timer = window.setTimeout(() => finish(null), 6500);
 
     window.__onNativeUpdateCheckResult = (versionJson: string, latestTag: string) => {
       try {
@@ -106,10 +125,10 @@ const checkViaNativeAndroidBridge = (now: string): Promise<UpdateInfo | null> =>
         const useTagOnly =
           Boolean(tagVersion) && (!jsonVersion || compareSemver(tagVersion, jsonVersion) > 0);
         const latestVersion = useTagOnly ? tagVersion : jsonVersion;
-        const isNewer = compareSemver(latestVersion, APP_VERSION) > 0;
+        const isNewer = compareSemver(latestVersion, installedVersion) > 0;
 
         const updateInfo: UpdateInfo = {
-          currentVersion: APP_VERSION,
+          currentVersion: installedVersion,
           latestVersion,
           releaseName: useTagOnly
             ? `RailDraw Signalling v${latestVersion}`
@@ -127,11 +146,7 @@ const checkViaNativeAndroidBridge = (now: string): Promise<UpdateInfo | null> =>
           checkedVia: 'native_bridge',
         };
 
-        try {
-          localStorage.setItem(STORAGE_KEY_UPDATE, JSON.stringify(updateInfo));
-          localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
-        } catch {}
-
+        persistUpdateInfo(updateInfo, now);
         finish(updateInfo);
       } catch {
         finish(null);
@@ -147,7 +162,7 @@ const checkViaNativeAndroidBridge = (now: string): Promise<UpdateInfo | null> =>
   return inflightNativeCheck;
 };
 
-const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutMs: number = 6000) => {
+const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutMs: number = 4500) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -160,307 +175,321 @@ const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutM
   }
 };
 
-export async function checkForGitHubUpdates(force: boolean = false): Promise<UpdateInfo> {
-  const now = new Date().toISOString();
-  const isNativeAndroidEnv =
-    typeof window !== 'undefined' &&
-    (window.location.protocol === 'file:' ||
-      window.location.hostname === 'appassets.androidplatform.net' ||
-      Boolean((window as any).AndroidBridge?.isNativeAndroid?.()));
+const buildVersionJsonUpdateInfo = (
+  data: any,
+  installedVersion: string,
+  now: string,
+  checkedVia: UpdateInfo['checkedVia'],
+  isNative: boolean
+): UpdateInfo | null => {
+  const remoteVersion = String(data?.version || '').replace(/^v/i, '').trim();
+  if (!remoteVersion) return null;
+  return {
+    currentVersion: installedVersion,
+    latestVersion: remoteVersion,
+    releaseName: data?.name || `RailDraw v${remoteVersion}`,
+    releaseNotes: data?.releaseNotes || 'Latest improvements for RailDraw Signalling drafting.',
+    publishedAt: data?.publishedAt || now,
+    htmlUrl: GITHUB_REPO_URL,
+    apkDownloadUrl: normalizeApkUrl(data?.apkUrl, isNative),
+    isUpdateAvailable: compareSemver(remoteVersion, installedVersion) > 0,
+    lastChecked: now,
+    checkedVia,
+  };
+};
 
-  // 0. Native Android shell check (zero CORS, zero API rate limit; checks version.json & releases/latest redirect)
-  if (isNativeAndroidEnv) {
-    const nativeInfo = await checkViaNativeAndroidBridge(now);
-    if (nativeInfo) {
-      return nativeInfo;
+const pickBestUpdateInfo = (candidates: Array<UpdateInfo | null>): UpdateInfo | null => {
+  let best: UpdateInfo | null = null;
+  for (const cand of candidates) {
+    if (!cand) continue;
+    if (!best) {
+      best = cand;
+      continue;
+    }
+    const cmp = compareSemver(cand.latestVersion, best.latestVersion);
+    if (cmp > 0 || (cmp === 0 && cand.checkedVia === 'raw_json')) {
+      best = cand;
     }
   }
+  return best;
+};
 
-  // 1. Primary Remote: Direct raw version.json from GitHub main (simple CORS GET — no custom headers to avoid 403 preflight)
-  try {
-    const rawUrl = `${GITHUB_RAW_VERSION_JSON}?_cb=${Date.now()}`;
-    const rawResp = await fetchWithTimeout(
-      rawUrl,
-      { cache: 'no-store' },
-      7000
+const fetchRawVersionJson = async (
+  installedVersion: string,
+  now: string,
+  isNative: boolean
+): Promise<UpdateInfo | null> => {
+  const rawUrl = `${GITHUB_RAW_VERSION_JSON}?_cb=${Date.now()}`;
+  const rawResp = await fetchWithTimeout(rawUrl, { cache: 'no-store' }, 4500);
+  if (!rawResp.ok) return null;
+  const data = await rawResp.json();
+  return buildVersionJsonUpdateInfo(data, installedVersion, now, 'raw_json', isNative);
+};
+
+const fetchJsDelivrVersionJson = async (
+  installedVersion: string,
+  now: string,
+  isNative: boolean
+): Promise<UpdateInfo | null> => {
+  const cdnUrl = `${JSDELIVR_VERSION_JSON}?_cb=${Date.now()}`;
+  const cdnResp = await fetchWithTimeout(cdnUrl, { cache: 'no-store' }, 4500);
+  if (!cdnResp.ok) return null;
+  const data = await cdnResp.json();
+  return buildVersionJsonUpdateInfo(data, installedVersion, now, 'jsdelivr', isNative);
+};
+
+const fetchContentsApiUpdateInfo = async (
+  installedVersion: string,
+  now: string,
+  isNative: boolean
+): Promise<UpdateInfo | null> => {
+  const contentsUrl = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/contents/version.json?_t=${Date.now()}`;
+  const contentsResp = await fetchWithTimeout(
+    contentsUrl,
+    { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
+    4500
+  );
+  if (!contentsResp.ok) return null;
+  const resJson = await contentsResp.json();
+  if (!resJson?.content) return null;
+  const decoded = atob(String(resJson.content).replace(/\s/g, ''));
+  const data = JSON.parse(decoded);
+  return buildVersionJsonUpdateInfo(data, installedVersion, now, 'contents_api', isNative);
+};
+
+const fetchLatestReleaseApiUpdateInfo = async (
+  installedVersion: string,
+  now: string,
+  force: boolean
+): Promise<UpdateInfo | null> => {
+  const response = await fetchWithTimeout(
+    GITHUB_API_LATEST_RELEASE,
+    {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: force ? 'no-cache' : 'default',
+    },
+    4500
+  );
+  if (!response.ok) return null;
+  const data = await response.json();
+  const tagName: string = data.tag_name || data.name || '';
+  const cleanTag = tagName.replace(/^v/i, '').trim();
+  if (!cleanTag) return null;
+
+  let apkAssetUrl: string = GITHUB_RAW_APK_URL;
+  if (Array.isArray(data.assets)) {
+    const railDrawAsset = data.assets.find((a: any) =>
+      a.name?.toLowerCase() === 'raildraw.apk'
     );
-
-    if (rawResp.ok) {
-      const data = await rawResp.json();
-      const remoteVersion = (data.version || '').replace(/^v/i, '').trim();
-      if (remoteVersion) {
-        const isNewer = compareSemver(remoteVersion, APP_VERSION) > 0;
-
-        const updateInfo: UpdateInfo = {
-          currentVersion: APP_VERSION,
-          latestVersion: remoteVersion,
-          releaseName: data.name || `RailDraw v${remoteVersion}`,
-          releaseNotes: data.releaseNotes || 'Latest improvements for RailDraw Signalling drafting.',
-          publishedAt: data.publishedAt || now,
-          htmlUrl: GITHUB_REPO_URL,
-          apkDownloadUrl: normalizeApkUrl(data.apkUrl, isNativeAndroidEnv),
-          isUpdateAvailable: isNewer,
-          lastChecked: now,
-          checkedVia: 'raw_json',
-        };
-
-        try {
-          localStorage.setItem(STORAGE_KEY_UPDATE, JSON.stringify(updateInfo));
-          localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
-        } catch {}
-
-        return updateInfo;
-      }
+    if (railDrawAsset?.browser_download_url) {
+      apkAssetUrl = railDrawAsset.browser_download_url;
     }
-  } catch (err) {
-    console.warn('Raw GitHub version check skipped:', err);
   }
 
-  // 2. Secondary Remote: GitHub Contents API for version.json (no Cache-Control header so CORS preflight is avoided)
-  try {
-    const contentsUrl = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/contents/version.json?_t=${Date.now()}`;
-    const contentsResp = await fetchWithTimeout(
-      contentsUrl,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-        },
-        cache: 'no-store',
-      },
-      6000
-    );
+  return {
+    currentVersion: installedVersion,
+    latestVersion: cleanTag,
+    releaseName: data.name || `Release ${tagName}`,
+    releaseNotes: data.body || 'New enhancements for RailDraw Signalling.',
+    publishedAt: data.published_at || now,
+    htmlUrl: data.html_url || GITHUB_REPO_URL,
+    apkDownloadUrl: apkAssetUrl,
+    isUpdateAvailable: compareSemver(cleanTag, installedVersion) > 0,
+    lastChecked: now,
+    checkedVia: 'release',
+  };
+};
 
-    if (contentsResp.ok) {
-      const resJson = await contentsResp.json();
-      if (resJson.content) {
-        const decoded = atob(resJson.content.replace(/\s/g, ''));
-        const data = JSON.parse(decoded);
-        const remoteVersion = (data.version || '').replace(/^v/i, '').trim();
-        if (remoteVersion) {
-          const isNewer = compareSemver(remoteVersion, APP_VERSION) > 0;
-
-          const updateInfo: UpdateInfo = {
-            currentVersion: APP_VERSION,
-            latestVersion: remoteVersion,
-            releaseName: data.name || `RailDraw v${remoteVersion}`,
-            releaseNotes: data.releaseNotes || 'Latest improvements for RailDraw Signalling drafting.',
-            publishedAt: data.publishedAt || now,
-            htmlUrl: GITHUB_REPO_URL,
-            apkDownloadUrl: normalizeApkUrl(data.apkUrl, isNativeAndroidEnv),
-            isUpdateAvailable: isNewer,
-            lastChecked: now,
-            checkedVia: 'contents_api',
-          };
-
-          try {
-            localStorage.setItem(STORAGE_KEY_UPDATE, JSON.stringify(updateInfo));
-            localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
-          } catch {}
-
-          return updateInfo;
-        }
-      }
+const fetchTagsApiUpdateInfo = async (
+  installedVersion: string,
+  now: string
+): Promise<UpdateInfo | null> => {
+  const tagsUrl = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/tags?_t=${Date.now()}`;
+  const tagsResp = await fetchWithTimeout(
+    tagsUrl,
+    { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
+    4500
+  );
+  if (!tagsResp.ok) return null;
+  const tags = await tagsResp.json();
+  if (!Array.isArray(tags) || tags.length === 0) return null;
+  let bestTag = '';
+  for (const t of tags) {
+    const cand = String(t?.name || '').replace(/^v/i, '').trim();
+    if (cand && (!bestTag || compareSemver(cand, bestTag) > 0)) {
+      bestTag = cand;
     }
-  } catch (err) {
-    console.warn('GitHub Contents API check skipped:', err);
   }
-
-  // 3. Tertiary Remote: GitHub Tags API (picks highest semver tag; no Cache-Control header so CORS works)
-  try {
-    const tagsUrl = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/tags?_t=${Date.now()}`;
-    const tagsResp = await fetchWithTimeout(
-      tagsUrl,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-        },
-        cache: 'no-store',
-      },
-      6000
-    );
-
-    if (tagsResp.ok) {
-      const tags = await tagsResp.json();
-      if (Array.isArray(tags) && tags.length > 0) {
-        let bestTag = '';
-        for (const t of tags) {
-          const cand = String(t?.name || '').replace(/^v/i, '').trim();
-          if (cand && (!bestTag || compareSemver(cand, bestTag) > 0)) {
-            bestTag = cand;
-          }
-        }
-        if (bestTag) {
-          const isNewer = compareSemver(bestTag, APP_VERSION) > 0;
-
-          const updateInfo: UpdateInfo = {
-            currentVersion: APP_VERSION,
-            latestVersion: bestTag,
-            releaseName: `RailDraw Signalling v${bestTag}`,
-            releaseNotes: `Latest improvements and fixes in RailDraw Signalling v${bestTag}.`,
-            publishedAt: now,
-            htmlUrl: GITHUB_REPO_URL,
-            apkDownloadUrl: GITHUB_RAW_APK_URL,
-            isUpdateAvailable: isNewer,
-            lastChecked: now,
-            checkedVia: 'tags_api',
-          };
-
-          try {
-            localStorage.setItem(STORAGE_KEY_UPDATE, JSON.stringify(updateInfo));
-            localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
-          } catch {}
-
-          return updateInfo;
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('GitHub Tags API check skipped:', err);
-  }
-
-  // 4. Quaternary Remote: GitHub Releases API
-  try {
-    const response = await fetchWithTimeout(
-      GITHUB_API_LATEST_RELEASE,
-      {
-        headers: { Accept: 'application/vnd.github+json' },
-        cache: force ? 'no-cache' : 'default',
-      },
-      6000
-    );
-
-    if (response.ok) {
-      const data = await response.json();
-      const tagName: string = data.tag_name || data.name || '';
-      const cleanTag = tagName.replace(/^v/i, '').trim();
-      if (cleanTag) {
-        const isNewer = compareSemver(cleanTag, APP_VERSION) > 0;
-
-        let apkAssetUrl: string = GITHUB_RAW_APK_URL;
-        if (Array.isArray(data.assets)) {
-          const railDrawAsset = data.assets.find((a: any) =>
-            a.name?.toLowerCase() === 'raildraw.apk'
-          );
-          if (railDrawAsset?.browser_download_url) {
-            apkAssetUrl = railDrawAsset.browser_download_url;
-          }
-        }
-
-        const updateInfo: UpdateInfo = {
-          currentVersion: APP_VERSION,
-          latestVersion: cleanTag,
-          releaseName: data.name || `Release ${tagName}`,
-          releaseNotes: data.body || 'New enhancements for RailDraw Signalling.',
-          publishedAt: data.published_at || now,
-          htmlUrl: data.html_url || GITHUB_REPO_URL,
-          apkDownloadUrl: apkAssetUrl,
-          isUpdateAvailable: isNewer,
-          lastChecked: now,
-          checkedVia: 'release',
-        };
-
-        try {
-          localStorage.setItem(STORAGE_KEY_UPDATE, JSON.stringify(updateInfo));
-          localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
-        } catch {}
-
-        return updateInfo;
-      }
-    }
-  } catch (err) {
-    console.warn('GitHub API check skipped:', err);
-  }
-
-  // 5. jsDelivr CORS CDN fallback (zero GitHub API rate limit, works in browser when raw.githubusercontent.com is blocked)
-  try {
-    const cdnUrl = `${JSDELIVR_VERSION_JSON}?_cb=${Date.now()}`;
-    const cdnResp = await fetchWithTimeout(cdnUrl, { cache: 'no-store' }, 6000);
-    if (cdnResp.ok) {
-      const data = await cdnResp.json();
-      const remoteVersion = (data.version || '').replace(/^v/i, '').trim();
-      if (remoteVersion) {
-        const isNewer = compareSemver(remoteVersion, APP_VERSION) > 0;
-        const updateInfo: UpdateInfo = {
-          currentVersion: APP_VERSION,
-          latestVersion: remoteVersion,
-          releaseName: data.name || `RailDraw v${remoteVersion}`,
-          releaseNotes: data.releaseNotes || 'Latest improvements for RailDraw Signalling drafting.',
-          publishedAt: data.publishedAt || now,
-          htmlUrl: GITHUB_REPO_URL,
-          apkDownloadUrl: normalizeApkUrl(data.apkUrl, isNativeAndroidEnv),
-          isUpdateAvailable: isNewer,
-          lastChecked: now,
-          checkedVia: 'jsdelivr',
-        };
-
-        try {
-          localStorage.setItem(STORAGE_KEY_UPDATE, JSON.stringify(updateInfo));
-          localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
-        } catch {}
-
-        return updateInfo;
-      }
-    }
-  } catch (err) {
-    console.warn('jsDelivr version check skipped:', err);
-  }
-
-  // 6. Local endpoint check ONLY when running on local development server AND isNewer is true
-  if (!isNativeAndroidEnv) {
-    try {
-      const localUrl = `/version.json?_t=${Date.now()}`;
-      const localResp = await fetchWithTimeout(localUrl, { cache: 'no-cache' }, 2000);
-      if (localResp.ok) {
-        const data = await localResp.json();
-        const remoteVersion = (data.version || APP_VERSION).replace(/^v/i, '').trim();
-        const isNewer = compareSemver(remoteVersion, APP_VERSION) > 0;
-
-        if (isNewer) {
-          const updateInfo: UpdateInfo = {
-            currentVersion: APP_VERSION,
-            latestVersion: remoteVersion,
-            releaseName: data.name || `RailDraw v${remoteVersion}`,
-            releaseNotes: data.releaseNotes || 'Latest improvements for RailDraw Signalling drafting.',
-            publishedAt: data.publishedAt || now,
-            htmlUrl: GITHUB_REPO_URL,
-            apkDownloadUrl: normalizeApkUrl(data.apkUrl || '/RailDraw.apk', false),
-            isUpdateAvailable: true,
-            lastChecked: now,
-            checkedVia: 'local_api',
-          };
-          return updateInfo;
-        }
-      }
-    } catch {}
-  }
-
-  // 7. Fallback when all remote checks failed (do NOT misreport as confirmed up-to-date)
-  const fallbackInfo: UpdateInfo = {
-    currentVersion: APP_VERSION,
-    latestVersion: APP_VERSION,
-    releaseName: `RailDraw Signalling v${APP_VERSION}`,
-    releaseNotes: 'Unable to reach GitHub update servers right now. Check your internet connection and try again.',
+  if (!bestTag) return null;
+  return {
+    currentVersion: installedVersion,
+    latestVersion: bestTag,
+    releaseName: `RailDraw Signalling v${bestTag}`,
+    releaseNotes: `Latest improvements and fixes in RailDraw Signalling v${bestTag}.`,
     publishedAt: now,
     htmlUrl: GITHUB_REPO_URL,
     apkDownloadUrl: GITHUB_RAW_APK_URL,
-    isUpdateAvailable: false,
+    isUpdateAvailable: compareSemver(bestTag, installedVersion) > 0,
     lastChecked: now,
-    checkedVia: 'mock',
-    networkError: true,
+    checkedVia: 'tags_api',
   };
+};
+
+const raceValidResults = (
+  tasks: Array<Promise<UpdateInfo | null>>,
+  graceAfterFirstMs: number = 150
+): Promise<UpdateInfo | null> =>
+  new Promise((resolve) => {
+    const results: Array<UpdateInfo | null> = new Array(tasks.length).fill(null);
+    let remaining = tasks.length;
+    let settled = false;
+    let graceTimer: number | null = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (graceTimer !== null) window.clearTimeout(graceTimer);
+      resolve(pickBestUpdateInfo(results));
+    };
+
+    if (tasks.length === 0) {
+      resolve(null);
+      return;
+    }
+
+    tasks.forEach((task, idx) => {
+      task
+        .then((res) => {
+          results[idx] = res;
+          if (res && graceTimer === null) {
+            // Short grace window so a fast primary (e.g. raw.githubusercontent.com) can beat CDN cache
+            graceTimer = window.setTimeout(finish, graceAfterFirstMs);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          remaining -= 1;
+          if (remaining <= 0) {
+            finish();
+          }
+        });
+    });
+  });
+
+export async function checkForGitHubUpdates(force: boolean = false): Promise<UpdateInfo> {
+  const installedVersion = getEffectiveInstalledVersion();
+
+  // Fast-path for background non-forced check when cached result is still fresh
+  if (!force) {
+    const cached = getCachedUpdateInfo();
+    if (cached && !cached.networkError && cached.lastChecked) {
+      const ageMs = Date.now() - Date.parse(cached.lastChecked);
+      if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < BACKGROUND_CHECK_TTL_MS) {
+        return cached;
+      }
+    }
+  }
+
+  if (inflightFullCheck) {
+    return inflightFullCheck;
+  }
+
+  inflightFullCheck = (async () => {
+    const now = new Date().toISOString();
+    const isNativeAndroidEnv = isNativeAndroidEnvironment();
+
+    // 0. Native Android shell check (zero CORS, parallel mirrors + releases/latest redirect)
+    if (isNativeAndroidEnv) {
+      const nativeInfo = await checkViaNativeAndroidBridge(now, installedVersion);
+      if (nativeInfo) {
+        return nativeInfo;
+      }
+    }
+
+    // 1. Wave 1 (Parallel, zero API rate limit): raw.githubusercontent.com + jsDelivr CDN
+    const wave1 = await raceValidResults(
+      [
+        fetchRawVersionJson(installedVersion, now, isNativeAndroidEnv),
+        fetchJsDelivrVersionJson(installedVersion, now, isNativeAndroidEnv),
+      ],
+      180
+    );
+    if (wave1) {
+      persistUpdateInfo(wave1, now);
+      return wave1;
+    }
+
+    // 2. Wave 2 (Parallel GitHub API fallback only when both zero-limit mirrors failed)
+    const wave2 = await raceValidResults(
+      [
+        fetchContentsApiUpdateInfo(installedVersion, now, isNativeAndroidEnv),
+        fetchLatestReleaseApiUpdateInfo(installedVersion, now, force),
+        fetchTagsApiUpdateInfo(installedVersion, now),
+      ],
+      200
+    );
+    if (wave2) {
+      persistUpdateInfo(wave2, now);
+      return wave2;
+    }
+
+    // 3. Local endpoint check ONLY when running outside native Android AND a newer version is served locally
+    if (!isNativeAndroidEnv) {
+      try {
+        const localUrl = `/version.json?_t=${Date.now()}`;
+        const localResp = await fetchWithTimeout(localUrl, { cache: 'no-cache' }, 2000);
+        if (localResp.ok) {
+          const data = await localResp.json();
+          const localInfo = buildVersionJsonUpdateInfo(data, installedVersion, now, 'local_api', false);
+          if (localInfo && localInfo.isUpdateAvailable) {
+            localInfo.apkDownloadUrl = normalizeApkUrl(data.apkUrl || '/RailDraw.apk', false);
+            return localInfo;
+          }
+        }
+      } catch {}
+    }
+
+    // 4. Fallback when all remote checks failed (do NOT misreport as confirmed up-to-date)
+    const fallbackInfo: UpdateInfo = {
+      currentVersion: installedVersion,
+      latestVersion: installedVersion,
+      releaseName: `RailDraw Signalling v${installedVersion}`,
+      releaseNotes: 'Unable to reach GitHub update servers right now. Check your internet connection and try again.',
+      publishedAt: now,
+      htmlUrl: GITHUB_REPO_URL,
+      apkDownloadUrl: GITHUB_RAW_APK_URL,
+      isUpdateAvailable: false,
+      lastChecked: now,
+      checkedVia: 'mock',
+      networkError: true,
+    };
+
+    try {
+      localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
+    } catch {}
+
+    return fallbackInfo;
+  })();
 
   try {
-    localStorage.setItem(STORAGE_KEY_LAST_CHECK, now);
-  } catch {}
-
-  return fallbackInfo;
+    return await inflightFullCheck;
+  } finally {
+    inflightFullCheck = null;
+  }
 }
 
 export function getCachedUpdateInfo(): UpdateInfo | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_UPDATE);
     if (!raw) return null;
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as UpdateInfo;
+    if (!parsed || !parsed.latestVersion) return null;
+    const installedVersion = getEffectiveInstalledVersion();
+    return {
+      ...parsed,
+      currentVersion: installedVersion,
+      isUpdateAvailable: compareSemver(parsed.latestVersion, installedVersion) > 0,
+    };
   } catch {
     return null;
   }
@@ -656,7 +685,18 @@ export interface DownloadStats {
   sourceError?: string;
 }
 
-export async function fetchDownloadStats(): Promise<DownloadStats> {
+let cachedDownloadStats: { stats: DownloadStats; fetchedAtMs: number } | null = null;
+
+export async function fetchDownloadStats(forceRefresh: boolean = false): Promise<DownloadStats> {
+  if (
+    !forceRefresh &&
+    cachedDownloadStats &&
+    !cachedDownloadStats.stats.sourceError &&
+    Date.now() - cachedDownloadStats.fetchedAtMs < STATS_CACHE_TTL_MS
+  ) {
+    return cachedDownloadStats.stats;
+  }
+
   const fetchedAt = new Date().toISOString();
   let githubTotalDownloads = 0;
   const githubReleases: ReleaseDownloadEntry[] = [];
@@ -671,7 +711,7 @@ export async function fetchDownloadStats(): Promise<DownloadStats> {
         headers: { Accept: 'application/vnd.github+json' },
         cache: 'no-store',
       },
-      6000
+      5000
     );
     if (resp.ok) {
       const releases = await resp.json();
@@ -711,12 +751,7 @@ export async function fetchDownloadStats(): Promise<DownloadStats> {
   }
 
   // 2. Also check local/self-hosted FastAPI backend if running
-  const isNativeAndroidEnv =
-    typeof window !== 'undefined' &&
-    (window.location.protocol === 'file:' ||
-      window.location.hostname === 'appassets.androidplatform.net' ||
-      Boolean((window as any).AndroidBridge?.isNativeAndroid?.()));
-  if (!isNativeAndroidEnv && typeof window !== 'undefined') {
+  if (!isNativeAndroidEnvironment() && typeof window !== 'undefined') {
     try {
       const apiUrl = `${window.location.protocol}//${window.location.hostname}:8000/api/downloads/stats`;
       const res = await fetchWithTimeout(apiUrl, { cache: 'no-store' }, 1500);
@@ -729,7 +764,7 @@ export async function fetchDownloadStats(): Promise<DownloadStats> {
     }
   }
 
-  return {
+  const stats: DownloadStats = {
     githubTotalDownloads,
     githubReleases,
     serverTotalDownloads,
@@ -737,4 +772,6 @@ export async function fetchDownloadStats(): Promise<DownloadStats> {
     fetchedAt,
     sourceError,
   };
+  cachedDownloadStats = { stats, fetchedAtMs: Date.now() };
+  return stats;
 }
