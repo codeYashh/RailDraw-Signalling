@@ -1212,6 +1212,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               );
             })}
           </g>
+          {/* Transparency note rendered on every sheet */}
+          <text
+            x="24"
+            y={VB_HEIGHT - 8}
+            fontSize="8.5"
+            fontWeight="700"
+            fontFamily="sans-serif"
+            fill="#475569"
+          >
+            {(project.settings.customNotes || []).some((n) => /approximate|unverified/i.test(n))
+              ? 'Contains approximate/unverified values'
+              : 'Generated from user-confirmed data'}
+          </text>
         </svg>
       </div>
     </div>

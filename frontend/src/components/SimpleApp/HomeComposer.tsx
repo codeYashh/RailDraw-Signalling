@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Menu, Sun, Moon, Mic, MicOff, ArrowRight, AlertCircle, Radio, RefreshCw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Menu, Sun, Moon, Mic, MicOff, ArrowRight, AlertCircle, Radio, RefreshCw, ScanLine, HelpCircle } from 'lucide-react';
 import { UI_LIMITS } from '../../constants/uiConstants';
 import { DimensionProposal } from '../../services/promptParser';
 import { DrawingProject } from '../../types/drawing';
@@ -22,6 +22,9 @@ interface HomeComposerProps {
   onDismissDimensionProposal: () => void;
   onOpenUpdates?: () => void;
   isUpdateAvailable?: boolean;
+  onUploadSketch?: () => void;
+  onDropSketchFile?: (file: File) => void;
+  onOpenHelp?: () => void;
 }
 
 export const HomeComposer: React.FC<HomeComposerProps> = ({
@@ -40,8 +43,12 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
   onDismissDimensionProposal,
   onOpenUpdates,
   isUpdateAvailable,
+  onUploadSketch,
+  onDropSketchFile,
+  onOpenHelp,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const hasPrompt = promptText.trim().length > 0;
 
   useEffect(() => {
@@ -114,14 +121,31 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
             Let's Create
           </h1>
           <p className="mt-2.5 text-xs sm:text-sm text-ink-muted font-medium">
-            Speak or type to generate signalling cable route plans
+            Speak, type, or upload a hand sketch to generate signalling cable route plans
           </p>
         </div>
 
         {/* Prompt Giving Area - Liquid Glass Card with Soft Rounded Corners */}
         <section
           aria-label="Route specification prompt"
-          className="mt-2 sm:mt-4 glass-panel rounded-3xl shadow-2xl overflow-hidden transition-all duration-300 border border-line/60"
+          onDragOver={(e) => {
+            if (!onDropSketchFile) return;
+            e.preventDefault();
+            setIsDraggingFile(true);
+          }}
+          onDragLeave={() => setIsDraggingFile(false)}
+          onDrop={(e) => {
+            if (!onDropSketchFile) return;
+            e.preventDefault();
+            setIsDraggingFile(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file && file.type.startsWith('image/')) {
+              onDropSketchFile(file);
+            }
+          }}
+          className={`mt-2 sm:mt-4 glass-panel rounded-3xl shadow-2xl overflow-hidden transition-all duration-300 border ${
+            isDraggingFile ? 'border-primary ring-2 ring-primary/40 scale-[1.01]' : 'border-line/60'
+          }`}
         >
           <div className="p-4 sm:p-5">
             <textarea
@@ -160,26 +184,60 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
             )}
           </div>
 
-          <div className="px-5 py-3.5 border-t border-line/50 bg-surface-subtle/50 backdrop-blur-md flex items-center justify-between gap-3">
-            <Button
-              variant={isListening ? 'danger' : 'secondary'}
-              size="sm"
-              onClick={onToggleMic}
-              aria-pressed={isListening}
-            >
-              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-primary" />}
-              <span>{isListening ? 'Stop' : 'Voice'}</span>
-            </Button>
+          <div className="px-4 sm:px-5 py-4 border-t border-line/50 bg-surface-subtle/50 backdrop-blur-md space-y-3.5">
+            {/* Row 1: Clean 2-column input mode buttons */}
+            <div className="grid grid-cols-2 gap-3">
+              <Button
+                variant={isListening ? 'danger' : 'secondary'}
+                onClick={onToggleMic}
+                aria-pressed={isListening}
+                className="w-full min-h-[46px] justify-center gap-2 rounded-2xl text-sm font-semibold shadow-sm"
+              >
+                {isListening ? (
+                  <MicOff className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Mic className="w-4 h-4 text-primary shrink-0" />
+                )}
+                <span>{isListening ? 'Stop' : 'Voice'}</span>
+              </Button>
 
-            <Button
-              variant="primary"
-              onClick={onGenerate}
-              disabled={!hasPrompt}
-              className="shadow-md"
-            >
-              <span>Generate</span>
-              <ArrowRight className="w-4 h-4" />
-            </Button>
+              {onUploadSketch && (
+                <Button
+                  variant="secondary"
+                  onClick={onUploadSketch}
+                  title="Scan a hand sketch on plain paper (100% offline)"
+                  className="w-full min-h-[46px] justify-center gap-2 rounded-2xl text-sm font-semibold shadow-sm"
+                >
+                  <ScanLine className="w-4 h-4 text-primary shrink-0" />
+                  <span>Sketch</span>
+                </Button>
+              )}
+            </div>
+
+            {/* Row 2: Prominent full-width Generate button + Help link */}
+            <div className="flex items-center gap-2.5">
+              <Button
+                variant="primary"
+                onClick={onGenerate}
+                disabled={!hasPrompt}
+                className="flex-1 min-h-[52px] rounded-2xl text-base font-extrabold tracking-wide shadow-lg hover:shadow-xl active:scale-[0.99] transition-all justify-center gap-2.5"
+              >
+                <span>Generate Diagram</span>
+                <ArrowRight className="w-5 h-5" />
+              </Button>
+
+              {onOpenHelp && (
+                <button
+                  type="button"
+                  onClick={onOpenHelp}
+                  title="Sketching convention & example"
+                  aria-label="Sketching help"
+                  className="min-h-[52px] min-w-[52px] rounded-2xl border border-line/70 bg-surface-card hover:bg-surface-hover text-primary flex items-center justify-center shadow-sm transition-all shrink-0"
+                >
+                  <HelpCircle className="w-5 h-5" />
+                </button>
+              )}
+            </div>
           </div>
         </section>
 

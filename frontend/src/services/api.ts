@@ -1,5 +1,4 @@
 import { DrawingProject, SymbolManifest, SymbolItem } from '../types/drawing';
-import { SAMPLE_PROJECT_REFERENCE } from '../constants/railwayData';
 import { STORAGE_KEYS, UI_LIMITS } from '../constants/uiConstants';
 import bundledSymbolManifest from '../constants/symbolManifest.json';
 import { generateClientDxf } from './dxfClient';
@@ -61,9 +60,7 @@ class ApiService {
         // Reset corrupted local storage below
       }
     }
-    const defaultList = [SAMPLE_PROJECT_REFERENCE];
-    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(defaultList));
-    return defaultList;
+    return [];
   }
 
   async saveProject(project: DrawingProject): Promise<DrawingProject> {

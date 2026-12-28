@@ -35,9 +35,39 @@ export interface UpdateInfo {
 
 const STORAGE_KEY_UPDATE = 'raildraw_latest_update_info';
 const STORAGE_KEY_LAST_CHECK = 'raildraw_update_last_check_time';
+const STORAGE_KEY_DISMISSED_PROMPT = 'raildraw_dismissed_update_prompt';
 const JSDELIVR_VERSION_JSON = `https://cdn.jsdelivr.net/gh/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}@main/version.json`;
 const BACKGROUND_CHECK_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const DISMISS_SNOOZE_MS = 6 * 60 * 60 * 1000; // 6 hours
 const STATS_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+
+export function dismissUpdatePrompt(version: string): void {
+  try {
+    const clean = (version || '').replace(/^v/i, '').trim();
+    if (!clean) return;
+    localStorage.setItem(
+      STORAGE_KEY_DISMISSED_PROMPT,
+      JSON.stringify({ version: clean, dismissedAt: Date.now() })
+    );
+  } catch {}
+}
+
+export function isUpdatePromptDismissed(version: string): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DISMISSED_PROMPT);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { version?: string; dismissedAt?: number };
+    const clean = (version || '').replace(/^v/i, '').trim();
+    if (!clean || !parsed?.version) return false;
+    if (compareSemver(clean, parsed.version) > 0) return false;
+    if (parsed.version === clean && typeof parsed.dismissedAt === 'number') {
+      return Date.now() - parsed.dismissedAt < DISMISS_SNOOZE_MS;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 const getEffectiveInstalledVersion = (): string => getInstalledAppVersion(APP_VERSION);
 
@@ -278,9 +308,9 @@ const fetchLatestReleaseApiUpdateInfo = async (
 
   let apkAssetUrl: string = GITHUB_RAW_APK_URL;
   if (Array.isArray(data.assets)) {
-    const railDrawAsset = data.assets.find((a: any) =>
-      a.name?.toLowerCase() === 'raildraw.apk'
-    );
+    const railDrawAsset =
+      data.assets.find((a: any) => a.name?.toLowerCase() === 'raildraw.apk') ||
+      data.assets.find((a: any) => a.name?.toLowerCase().endsWith('.apk'));
     if (railDrawAsset?.browser_download_url) {
       apkAssetUrl = railDrawAsset.browser_download_url;
     }

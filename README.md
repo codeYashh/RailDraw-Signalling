@@ -9,9 +9,19 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Android](https://img.shields.io/badge/Android-Jetpack%20Compose-3ddc84.svg?logo=android&logoColor=white)](https://developer.android.com/)
 [![Offline First](https://img.shields.io/badge/Deployment-Air--Gapped%20%2F%20Offline%20Ready-success.svg)]()
-[![Download APK](https://img.shields.io/badge/Download%20APK-RailDraw.apk%20(v1.5.0)-brightgreen?logo=android&style=for-the-badge)](https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk)
+[![Download APK](https://img.shields.io/badge/Download%20APK-RailDraw.apk%20(v1.8.4)-brightgreen?logo=android&style=for-the-badge)](https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk)
 
-> 📲 **Download on Android**: [Click here to download RailDraw.apk](https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk) directly to install on your Android device!
+> 📲 **Download on Android**: [Click here to download RailDraw.apk (v1.8.4)](https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk) directly to install on your Android device!
+
+---
+
+## 🆕 What's New in v1.8.4
+
+* **Hand Sketch to Route Plan**: Upload, drop, or share a photo of a rough hand-drawn sketch to automatically scan route lines, nodes, and crossings and generate a standards-compliant S&T CAD diagram.
+* **On-Device CV + Optional Gemini Vision**: Includes a client-side sketch analyzer and image quality checker, plus an optional Gemini Vision handwriting reader (using your own API key saved locally).
+* **Spec Review Flow**: Review and adjust extracted route specifications before rendering the final drawing (`SpecReviewModal`).
+* **Android Share Target**: Share sketch images directly into RailDraw from your gallery or camera app via `ACTION_SEND`, `ACTION_SEND_MULTIPLE`, or `ACTION_VIEW` (`image/*`).
+* **Automatic In-App Update Prompt**: Detects new GitHub releases on launch and resume with an in-app banner to download and install updates, with improved APK asset matching for CI-published builds.
 
 ---
 
@@ -60,10 +70,17 @@ RailDraw bridges the gap between field survey data and precision drafting by tra
 * **High-Res PNG**: 300 DPI raster preview.
 * **Project JSON**: Complete drawing project file for backup, restore, and transfer.
 
-### 5. 📱 Native Android Mobile Suite
-* **100% Offline Field App**: Single Activity Kotlin + Jetpack Compose application.
+### 5. ✍️ Hand Sketch to Route Plan & Share Target
+* **Sketch Scanning Pipeline**: On-device computer vision (`onDeviceSketchCv.ts`, `sketchAnalyzer.ts`, `imageQuality.ts`) detects route lines, nodes, and crossings from hand-drawn photos.
+* **Optional Gemini Vision Reader**: Backend AI service (`backend/ai_service.py`) optionally classifies sketches and reads handwritten labels using your own locally configured Gemini API key.
+* **Spec Review & Tips**: Interactive review modal (`SpecReviewModal.tsx`) and sketch capture guide (`SketchHelpModal.tsx`) help validate extracted route details before CAD generation.
+* **Android Share Integration**: Native `ShareIntentHandler.java` receives shared images with EXIF orientation correction and safe downsampling, handing them straight to the WebView composer.
+
+### 6. 📱 Native Android Mobile Suite & OTA Updates
+* **100% Offline Field App**: Single Activity Android application with offline-first CAD generation.
 * **Voice-Guided CAD Generation**: Integrated speech recognition with bilingual support (English `en-IN` and Hindi `hi-IN`).
 * **Hardware-Accelerated Canvas**: Direct `android.graphics.Canvas` producing high-resolution (2800 x 1800 px) engineering bitmaps and vector PDFs.
+* **In-App OTA Updater**: Automatically checks GitHub releases on launch and resume (`UpdatePromptBanner.tsx`, `updateService.ts`) to download, verify, and install the latest signed `RailDraw.apk`.
 
 ---
 
@@ -84,7 +101,8 @@ RailDraw bridges the gap between field survey data and precision drafting by tra
 ```
 Signal/
 ├── backend/                  # Python FastAPI Backend
-│   ├── main.py               # REST API, Symbol endpoints, DXF/PDF export services
+│   ├── main.py               # REST API, Symbol endpoints, DXF/PDF export & sketch endpoints
+│   ├── ai_service.py         # Optional Gemini Vision sketch validation & handwriting reader
 │   ├── dxf_exporter.py       # AutoCAD DXF generator (ezdxf) with layered geometry
 │   ├── models.py             # Pydantic data validation schemas
 │   └── database.py           # SQLite persistence for projects & audit logs
@@ -95,10 +113,14 @@ Signal/
 │   │   │   ├── Canvas/       # Master Vector SVG CAD Canvas Engine
 │   │   │   ├── Wizard/       # 5-Step Signalling Wizard (Steps 1 to 5)
 │   │   │   ├── SymbolManager/# In-app Symbol Manager & Verification Tool
-│   │   │   └── SimpleApp/    # Mobile-first CAD UI & Prompt Composer
-│   │   ├── services/         # API clients, Vector PDF & DXF exporters
-│   │   └── types/            # TypeScript domain schemas
-│   └── public/symbols/       # Standard Indian Railways SVG symbol set
+│   │   │   ├── UpdateManager/# In-app OTA update modal & automatic prompt banner
+│   │   │   └── SimpleApp/    # Mobile-first CAD UI, Prompt Composer & Sketch Import/Review modals
+│   │   ├── services/         # API clients, on-device sketch CV, diagram pipeline, OTA & exporters
+│   │   └── types/            # TypeScript domain & spec schemas
+│   └── public/
+│       ├── symbols/          # Standard Indian Railways SVG symbol set
+│       ├── RailDraw.apk      # Latest Android APK copy for OTA distribution
+│       └── version.json      # Release metadata consumed by the app
 │
 ├── symbols/                  # Seeded data-driven SVG symbols (45+ symbols)
 │   ├── manifest.json         # Symbol manifest with RDSO references & anchor metadata
@@ -107,17 +129,25 @@ Signal/
 ├── standards/
 │   └── irsem_rules.json      # Configurable IRSEM Chapter 15 Rule Pack
 │
-├── android/                  # Native Android App (Kotlin + Jetpack Compose)
+├── android/                  # Native Android App & pure-framework shell
 │   ├── app/src/main/         # Android application source code
-│   └── build.gradle.kts      # Android build configuration
+│   └── shell-java/           # Native MainActivity, bridge & ShareIntentHandler
 │
-├── scripts/                  # Automation & verification utilities
+├── scripts/                  # Automation, APK dex build & verification utilities
+│   ├── build_native_dex.py   # Native shell dex builder
 │   ├── generate_symbols.py   # Symbol generator & manifest builder
 │   └── verify_e2e.py         # End-to-end browser verification script
 │
-├── tests/                    # Automated test suites
-│   └── test_dxf_and_rules.py # Unit tests for geometry, rules & DXF layers
+├── tests/                    # Automated Python & Node test suites
+│   ├── test_dxf_and_rules.py # Unit tests for geometry, rules & DXF layers
+│   ├── test_backend_ai_and_no_fallback.py # Backend AI & fallback behavior tests
+│   ├── test_share_manifest.py # Android share-target manifest verification
+│   ├── test_diagram_pipeline.mjs # Diagram generation pipeline tests
+│   ├── test_ondevice_pipeline.mjs # On-device CV sketch pipeline tests
+│   ├── test_permissive_pipeline.mjs # Permissive sketch pipeline tests
+│   └── test_share_target.mjs # Share intent bridge tests
 │
+├── version.json              # Root release manifest (v1.8.4)
 ├── VERIFICATION_CHECKLIST.md # Official S&T Drawing Office Verification Checklist
 ├── USER_GUIDE.md             # Complete user guide for S&T engineers
 ├── requirements.txt          # Python dependencies
@@ -136,8 +166,8 @@ Signal/
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/<your-username>/RailDraw.git
-cd RailDraw
+git clone https://github.com/codeYashh/RailDraw-Signalling.git
+cd RailDraw-Signalling
 
 # 2. Install Python backend dependencies
 pip install -r requirements.txt
@@ -189,8 +219,14 @@ npm run dev
 
 Run the test suite to verify IRSEM rule validation and DXF generation:
 ```bash
-# Run backend & geometry unit tests
-pytest tests/test_dxf_and_rules.py -v
+# Run Python backend, geometry, AI & manifest tests
+pytest tests/test_dxf_and_rules.py tests/test_backend_ai_and_no_fallback.py tests/test_share_manifest.py -v
+
+# Run frontend/pipeline Node tests
+node tests/test_diagram_pipeline.mjs
+node tests/test_ondevice_pipeline.mjs
+node tests/test_permissive_pipeline.mjs
+node tests/test_share_target.mjs
 
 # Run E2E verification
 python scripts/verify_e2e.py

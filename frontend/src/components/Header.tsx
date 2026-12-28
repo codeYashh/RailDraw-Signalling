@@ -7,7 +7,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { UserRole, DrawingProject } from '../types/drawing';
-import { SAMPLE_PROJECT_REFERENCE, SAMPLE_PROJECT_YARD } from '../constants/railwayData';
+import { createEmptyProject } from '../constants/railwayData';
 import { VandeBharatLogo } from './Brand/VandeBharatLogo';
 
 interface HeaderProps {
@@ -60,24 +60,15 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Presets */}
+        {/* New Blank Project Action */}
         <div className="hidden xl:flex items-center gap-1.5 border border-white/20 rounded-full p-1 bg-white/5 backdrop-blur-md">
-          <span className="text-xs font-medium text-chrome-muted px-2.5">Samples:</span>
           <button
             type="button"
-            onClick={() => onLoadPreset(SAMPLE_PROJECT_REFERENCE)}
+            onClick={() => onLoadPreset(createEmptyProject())}
             className="min-h-[36px] px-3 text-xs font-semibold text-chrome-ink hover:bg-white/15 active:bg-white/25 rounded-full transition-all"
-            title="L1 to L12 (500 m: 20 m HDD, 50 m GI pipe, 430 m normal trenching)"
+            title="Start a blank cable route drawing"
           >
-            L1–L12 (500 m)
-          </button>
-          <button
-            type="button"
-            onClick={() => onLoadPreset(SAMPLE_PROJECT_YARD)}
-            className="min-h-[36px] px-3 text-xs font-semibold text-chrome-ink hover:bg-white/15 active:bg-white/25 rounded-full transition-all"
-            title="Station Relay Hut to LC Gate 34 (1200 m)"
-          >
-            Yard to LC-34 (1200 m)
+            New Blank Drawing
           </button>
         </div>
 

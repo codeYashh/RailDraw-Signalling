@@ -138,17 +138,23 @@ def create_dxf_drawing(project_data: Dict[str, Any]) -> bytes:
     total_screen_w = route_end_x - route_start_x
 
     segments = project_data.get("segments", [])
-    total_len = sum(s.get("length", 0) for s in segments)
+    if not segments:
+        raise ValueError("Cannot export DXF: no route segments provided.")
+    total_len = sum(float(s.get("length", 0) or 0) for s in segments)
     if total_len <= 0:
-        total_len = 500.0
+        raise ValueError("Cannot export DXF: total route length must be positive.")
 
     # Calculate segment widths
     cur_x = route_start_x
-    start_node = project_data.get("startNode", {"id": "L1", "name": "L1"})
-    end_node = project_data.get("endNode", {"id": "L12", "name": "L12"})
+    start_node = project_data.get("startNode") or {}
+    end_node = project_data.get("endNode") or {}
+    start_id = str(start_node.get("id", "")).strip()
+    end_id = str(end_node.get("id", "")).strip()
+    if not start_id or not end_id:
+        raise ValueError("Cannot export DXF: startNode and endNode IDs are required.")
 
     # Draw Start Location Box Symbol
-    draw_location_box_dxf(msp, cur_x, route_y, start_node.get("id", "L1"))
+    draw_location_box_dxf(msp, cur_x, route_y, start_id)
 
     # Dimension extension line top Y
     dim_ext_y = route_y - 6.0
@@ -208,7 +214,7 @@ def create_dxf_drawing(project_data: Dict[str, Any]) -> bytes:
         cur_x = next_x
 
     # Draw End Location Box Symbol
-    draw_location_box_dxf(msp, route_end_x, route_y, end_node.get("id", "L12"))
+    draw_location_box_dxf(msp, route_end_x, route_y, end_id)
 
     # OVERALL DIMENSION LINE (500m)
     overall_dim_y = route_y - 32.0

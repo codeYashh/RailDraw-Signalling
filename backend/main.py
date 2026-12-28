@@ -18,6 +18,12 @@ from backend.database import (
     get_download_stats,
 )
 from backend.dxf_exporter import create_dxf_drawing
+from backend.ai_service import (
+    GEMINI_MODEL,
+    extract_spec,
+    is_ai_configured,
+    validate_sketch,
+)
 
 app = FastAPI(
     title="RailDraw Signalling API",
@@ -698,6 +704,58 @@ def get_rules():
     with open(STANDARDS_FILE, "r", encoding="utf-8") as f:
         rules = json.load(f)
     return rules
+
+# AI VISION & EXTRACTION PROXY (API key lives only in GEMINI_API_KEY env var)
+@app.get("/api/ai/status")
+def ai_status():
+    return {
+        "configured": is_ai_configured(),
+        "provider": "gemini",
+        "model": GEMINI_MODEL,
+    }
+
+
+@app.post("/api/ai/validate-sketch")
+async def ai_validate_sketch(payload: Dict[str, Any]):
+    if not is_ai_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY is not configured on the backend server.",
+        )
+    image_data_url = str(payload.get("image_data_url", "")).strip()
+    if not image_data_url:
+        raise HTTPException(status_code=400, detail="image_data_url is required.")
+    try:
+        return await validate_sketch(image_data_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/api/ai/extract-spec")
+async def ai_extract_spec(payload: Dict[str, Any]):
+    if not is_ai_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY is not configured on the backend server.",
+        )
+    source_type = str(payload.get("source_type", "typed")).strip().lower()
+    if source_type not in {"typed", "voice", "sketch"}:
+        raise HTTPException(status_code=400, detail="source_type must be 'typed', 'voice', or 'sketch'.")
+    raw_input = str(payload.get("raw_input", ""))
+    image_data_url = payload.get("image_data_url")
+    try:
+        return await extract_spec(
+            source_type=source_type,
+            raw_input=raw_input,
+            image_data_url=str(image_data_url) if image_data_url else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
 
 # DXF EXPORT
 @app.post("/api/export/dxf")

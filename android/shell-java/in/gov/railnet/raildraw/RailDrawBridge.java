@@ -554,6 +554,16 @@ public class RailDrawBridge {
     }
 
     @JavascriptInterface
+    public String consumePendingSharedImages() {
+        return ShareIntentHandler.consumePendingPayload();
+    }
+
+    @JavascriptInterface
+    public void clearPendingSharedImages() {
+        ShareIntentHandler.clearPendingPayload();
+    }
+
+    @JavascriptInterface
     public void exitApp() {
         activity.runOnUiThread(new UiAction(UiAction.MODE_EXIT, activity, null, false, null, null, null));
     }

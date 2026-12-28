@@ -17,12 +17,27 @@ interface NativeAndroidBridge {
   retryPendingInstall?: () => string;
   canInstallPackages?: () => boolean;
   openInstallPermissionSettings?: () => void;
+  consumePendingSharedImages?: () => string;
+  clearPendingSharedImages?: () => void;
+}
+
+export interface SharedImageItem {
+  name: string;
+  dataUrl: string;
+}
+
+export interface SharedImagesPayload {
+  ok: boolean;
+  images?: SharedImageItem[];
+  error?: string;
 }
 
 declare global {
   interface Window {
     AndroidBridge?: NativeAndroidBridge;
     __onAndroidVoiceResult?: (transcript: string) => void;
+    __onSharedImagesLoading?: (count: number) => void;
+    __onSharedImagesReady?: () => void;
     __onNativeUpdateCheckResult?: (versionJson: string, latestTag: string) => void;
     __onUpdateDownloadProgress?: (
       percent: number,
@@ -155,6 +170,26 @@ export function sharePdfNatively(
   const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
   const res = window.AndroidBridge.sharePdf(pdfDataUriOrBase64, safeName, shareText);
   return Boolean(res && res.startsWith('OK:'));
+}
+
+export function consumePendingSharedImages(): SharedImagesPayload | null {
+  try {
+    const raw = window.AndroidBridge?.consumePendingSharedImages?.();
+    if (!raw || !raw.trim()) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.ok === 'boolean') {
+      return parsed as SharedImagesPayload;
+    }
+  } catch {
+    return { ok: false, error: 'Could not read the shared image payload.' };
+  }
+  return null;
+}
+
+export function clearPendingSharedImages(): void {
+  try {
+    window.AndroidBridge?.clearPendingSharedImages?.();
+  } catch {}
 }
 
 export function triggerAndroidVoice(langTag: string): boolean {

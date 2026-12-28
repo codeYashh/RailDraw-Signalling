@@ -166,6 +166,13 @@ export const PromptBar: React.FC<PromptBarProps> = ({
       return;
     }
 
+    if (!project) {
+      setErrorMsg('Could not read a diagram from this input');
+      setDimensionProposal(null);
+      setFeedbackMsg(null);
+      return;
+    }
+
     setErrorMsg(null);
     setDimensionProposal(null);
     onApplyProject(project);

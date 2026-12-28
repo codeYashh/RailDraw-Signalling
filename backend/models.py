@@ -27,23 +27,23 @@ class SymbolManifestEntry(BaseModel):
     svgContent: Optional[str] = None
 
 class ProjectMetadata(BaseModel):
-    railwayZone: str = "Northern Railway"
-    division: str = "Delhi"
-    stationSection: str = "New Delhi - Anand Vihar Section"
-    workName: str = "Provision of 4-Aspect Auto Signalling & Cable Route L1 to L12"
-    drawingNumber: str = "NR/S&T/SIG/CR/2026/042"
+    railwayZone: str = ""
+    division: str = ""
+    stationSection: str = ""
+    workName: str = ""
+    drawingNumber: str = ""
     revision: str = "R0"
     scale: str = "N.T.S."
-    date: str = "15-11-2026"
-    preparedBy: str = "R. K. Sharma"
-    preparedByDesig: str = "JE (Signal) / Drg"
-    checkedBy: str = "A. K. Verma"
-    checkedByDesig: str = "SSE (Signal) / Drg"
-    approvedBy: str = "S. N. Singh"
-    approvedByDesig: str = "Dy. CSTE (Project)"
+    date: str = ""
+    preparedBy: str = ""
+    preparedByDesig: str = ""
+    checkedBy: str = ""
+    checkedByDesig: str = ""
+    approvedBy: str = ""
+    approvedByDesig: str = ""
     sheetNo: str = "01"
     totalSheets: str = "01"
-    isBilingual: bool = True
+    isBilingual: bool = False
 
 class LocationNode(BaseModel):
     id: str
@@ -99,11 +99,11 @@ class RevisionRecord(BaseModel):
     approvedBy: str
 
 class DrawingProject(BaseModel):
-    id: str = "proj-default-01"
-    name: str = "Cable Route L1 to L12 (500m)"
+    id: str = ""
+    name: str = ""
     metadata: ProjectMetadata = Field(default_factory=ProjectMetadata)
-    startNode: LocationNode = Field(default_factory=lambda: LocationNode(id="L1", name="Location Box L1", type="location_box_single", chainageKm=124.0, chainageM=100.0))
-    endNode: LocationNode = Field(default_factory=lambda: LocationNode(id="L12", name="Location Box L12", type="location_box_single", chainageKm=124.0, chainageM=600.0))
+    startNode: LocationNode = Field(default_factory=lambda: LocationNode(id="", name="", type="location_box_single"))
+    endNode: LocationNode = Field(default_factory=lambda: LocationNode(id="", name="", type="location_box_single"))
     intermediateNodes: List[LocationNode] = []
     segments: List[RouteSegment] = Field(default_factory=list)
     cables: List[CableDetail] = Field(default_factory=list)

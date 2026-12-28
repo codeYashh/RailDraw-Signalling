@@ -1,17 +1,24 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { DrawingProject, SymbolItem } from './types/drawing';
-import { SAMPLE_PROJECT_REFERENCE } from './constants/railwayData';
+import { createEmptyProject } from './constants/railwayData';
 import { STORAGE_KEYS, UI_LIMITS } from './constants/uiConstants';
 import { SplashScreen } from './components/Brand/SplashScreen';
 import { SimpleAppView } from './components/SimpleApp/SimpleAppView';
 import { UpdateModal } from './components/UpdateManager/UpdateModal';
-import { UpdateInfo, checkForGitHubUpdates, getCachedUpdateInfo } from './services/updateService';
+import { UpdatePromptBanner } from './components/UpdateManager/UpdatePromptBanner';
+import {
+  UpdateInfo,
+  checkForGitHubUpdates,
+  dismissUpdatePrompt,
+  getCachedUpdateInfo,
+  isUpdatePromptDismissed,
+} from './services/updateService';
 import { Toast, ToastState } from './components/ui/Toast';
 import { api } from './services/api';
 import { syncAndroidSystemBars } from './services/androidBridge';
 
 export function App() {
-  const [project, setProject] = useState<DrawingProject>(SAMPLE_PROJECT_REFERENCE);
+  const [project, setProject] = useState<DrawingProject>(() => createEmptyProject());
   const [symbols, setSymbols] = useState<Record<string, SymbolItem>>({});
   const [isLoadingSymbols, setIsLoadingSymbols] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -54,7 +61,9 @@ export function App() {
   // App Launch Splash Animation & GitHub Update states
   const [showSplash, setShowSplash] = useState<boolean>(true);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState<boolean>(false);
+  const [autoStartUpdateDownload, setAutoStartUpdateDownload] = useState<boolean>(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(() => getCachedUpdateInfo());
+  const [isPromptDismissed, setIsPromptDismissed] = useState<boolean>(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -88,12 +97,44 @@ export function App() {
     fetchManifest();
   }, [fetchManifest]);
 
-  // Check for updates in background
-  useEffect(() => {
-    checkForGitHubUpdates(false)
-      .then((info) => setUpdateInfo(info))
+  // Auto-check GitHub for updates on launch, tab focus, and Android app resume
+  const runBackgroundUpdateCheck = useCallback((force: boolean = false) => {
+    checkForGitHubUpdates(force)
+      .then((info) => {
+        setUpdateInfo(info);
+        if (info.isUpdateAvailable && !isUpdatePromptDismissed(info.latestVersion)) {
+          setIsPromptDismissed(false);
+        }
+      })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    runBackgroundUpdateCheck(false);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runBackgroundUpdateCheck(false);
+      }
+    };
+    const onFocus = () => runBackgroundUpdateCheck(false);
+    (window as any).__onAppResume = () => runBackgroundUpdateCheck(false);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      delete (window as any).__onAppResume;
+    };
+  }, [runBackgroundUpdateCheck]);
+
+  const showAutoUpdatePrompt =
+    !showSplash &&
+    !isUpdateModalOpen &&
+    Boolean(updateInfo?.isUpdateAvailable) &&
+    !isPromptDismissed &&
+    !isUpdatePromptDismissed(updateInfo?.latestVersion || '');
 
   const handleUpdateProject = (nextProject: DrawingProject) => {
     setProject(nextProject);
@@ -122,11 +163,34 @@ export function App() {
         onToggleTheme={handleToggleTheme}
       />
 
+      {showAutoUpdatePrompt && updateInfo && (
+        <UpdatePromptBanner
+          updateInfo={updateInfo}
+          onUpdateNow={() => {
+            setAutoStartUpdateDownload(true);
+            setIsUpdateModalOpen(true);
+          }}
+          onViewDetails={() => {
+            setAutoStartUpdateDownload(false);
+            setIsUpdateModalOpen(true);
+          }}
+          onDismiss={() => {
+            dismissUpdatePrompt(updateInfo.latestVersion);
+            setIsPromptDismissed(true);
+          }}
+        />
+      )}
+
       <UpdateModal
         isOpen={isUpdateModalOpen}
-        onClose={() => setIsUpdateModalOpen(false)}
+        onClose={() => {
+          setIsUpdateModalOpen(false);
+          setAutoStartUpdateDownload(false);
+        }}
         updateInfo={updateInfo}
         onUpdateInfoChange={setUpdateInfo}
+        autoStartDownload={autoStartUpdateDownload}
+        onConsumeAutoStart={() => setAutoStartUpdateDownload(false)}
       />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />

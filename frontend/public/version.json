@@ -1,7 +1,7 @@
 {
-  "version": "1.8.3",
-  "name": "RailDraw Signalling v1.8.3",
-  "releaseNotes": "• True In-App OTA Updates: Downloads, verifies publisher signature, and launches the Android installer directly inside RailDraw without opening Chrome\n• Live 3-step update progress (Download -> Verify -> Install) with automatic permission resume\n• Improved update checker reliability with jsDelivr & GitHub fallback mirrors",
+  "version": "1.8.4",
+  "name": "RailDraw Signalling v1.8.4",
+  "releaseNotes": "• Hand Sketch to Route Plan: Upload or drop a photo of a rough hand sketch to scan route lines, nodes & crossings and generate a proper S&T CAD diagram\n• Optional Gemini Vision handwriting reader (uses your own key saved locally)\n• Automatic In-App Update Prompt: Detects new GitHub releases on launch & resume and lets users download and install right inside the app\n• Fixed GitHub Release APK asset matching for CI-published builds",
   "apkUrl": "https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk",
-  "publishedAt": "2026-12-03T07:15:00Z"
+  "publishedAt": "2026-12-27T15:18:00Z"
 }

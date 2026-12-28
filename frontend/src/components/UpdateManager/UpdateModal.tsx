@@ -34,6 +34,8 @@ interface UpdateModalProps {
   onClose: () => void;
   updateInfo: UpdateInfo | null;
   onUpdateInfoChange: (info: UpdateInfo) => void;
+  autoStartDownload?: boolean;
+  onConsumeAutoStart?: () => void;
 }
 
 export const UpdateModal: React.FC<UpdateModalProps> = ({
@@ -41,6 +43,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   onClose,
   updateInfo,
   onUpdateInfoChange,
+  autoStartDownload = false,
+  onConsumeAutoStart,
 }) => {
   const [isChecking, setIsChecking] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -159,7 +163,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
   const isNativeInApp = hasInAppUpdater();
 
-  const handleStartUpdate = async () => {
+  const handleStartUpdate = useCallback(async (overrideUrl?: string) => {
+    const targetUrl =
+      overrideUrl ||
+      updateInfo?.apkDownloadUrl ||
+      'https://github.com/codeYashh/RailDraw-Signalling/raw/main/RailDraw.apk';
     setErrorMessage(null);
     setDownloadSuccess(false);
     setIsDownloading(true);
@@ -168,7 +176,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     setDownloadStatusText('Connecting securely to update server...');
 
     try {
-      const res = await downloadUpdateApk(apkDownloadUrl, (percent, text, stage) => {
+      const res = await downloadUpdateApk(targetUrl, (percent, text, stage) => {
         setDownloadProgress(percent);
         setDownloadStatusText(text);
         if (stage) setInstallStage(stage);
@@ -191,7 +199,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       setInstallStage('error');
       setErrorMessage(err?.message || 'Failed to download update APK.');
     }
-  };
+  }, [updateInfo?.apkDownloadUrl]);
+
+  useEffect(() => {
+    if (!isOpen || !autoStartDownload || isChecking || isDownloading) return;
+    if (updateInfo?.isUpdateAvailable) {
+      onConsumeAutoStart?.();
+      handleStartUpdate(updateInfo.apkDownloadUrl);
+    }
+  }, [isOpen, autoStartDownload, isChecking, isDownloading, updateInfo, onConsumeAutoStart, handleStartUpdate]);
 
   const handleRetryInstall = () => {
     setErrorMessage(null);
@@ -595,7 +611,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <Button
                   variant="primary"
                   size="lg"
-                  onClick={installStage === 'installing' && isNativeInApp ? handleRetryInstall : handleStartUpdate}
+                  onClick={installStage === 'installing' && isNativeInApp ? handleRetryInstall : () => handleStartUpdate(apkDownloadUrl)}
                   className="w-full shadow-lg"
                 >
                   <Download className="w-5 h-5" />
@@ -645,7 +661,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={handleStartUpdate}
+                  onClick={() => handleStartUpdate(apkDownloadUrl)}
                   disabled={isDownloading}
                   className="w-full"
                 >
@@ -698,7 +714,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={handleStartUpdate}
+                  onClick={() => handleStartUpdate(apkDownloadUrl)}
                   disabled={isDownloading}
                   className="w-full"
                 >

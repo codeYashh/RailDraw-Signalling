@@ -1,4 +1,5 @@
 import { DrawingProject } from '../types/drawing';
+import { DiagramSpec } from '../types/spec';
 import { STORAGE_KEYS, UI_LIMITS } from '../constants/uiConstants';
 
 export interface SavedDrawingRecord {
@@ -8,6 +9,7 @@ export interface SavedDrawingRecord {
   dateStr: string;
   thumbnailUrl: string;
   promptText?: string;
+  spec?: DiagramSpec;
   project: DrawingProject;
 }
 
@@ -24,7 +26,8 @@ export function getSavedDrawings(): SavedDrawingRecord[] {
 export function saveDrawingRecord(
   project: DrawingProject,
   thumbnailUrl: string,
-  promptText?: string
+  promptText?: string,
+  spec?: DiagramSpec
 ): SavedDrawingRecord {
   const records = getSavedDrawings();
   const totalLength = project.segments.reduce((a, b) => a + (Number(b.length) || 0), 0);
@@ -42,6 +45,7 @@ export function saveDrawingRecord(
     }),
     thumbnailUrl,
     promptText: promptText || '',
+    spec,
     project,
   };
 

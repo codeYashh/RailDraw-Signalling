@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { DrawingProject, DrawingVariant, PlacedSymbol, SymbolItem } from '../../types/drawing';
-import { parseNaturalLanguagePrompt, DimensionProposal } from '../../services/promptParser';
+import { DimensionProposal } from '../../services/promptParser';
+import {
+  extractSpecFromText,
+  validateDiagramSpec,
+  buildProjectFromSpec,
+  createHelpExampleSpec,
+} from '../../services/diagramPipeline';
+import { DiagramSpec, InputSourceType } from '../../types/spec';
 import { InteractiveSymbolDef } from '../Canvas/InteractiveSymbols';
 import { buildPdfFromSvg, exportSvgToPdf } from '../../services/pdfExport';
 import { renderSvgToDataUrl } from '../../services/canvasExport';
@@ -18,6 +25,8 @@ import {
   triggerAndroidVoice,
   syncAndroidSystemBars,
   notifyAppExit,
+  consumePendingSharedImages,
+  SharedImageItem,
 } from '../../services/androidBridge';
 import { CANVAS_CONFIG, STORAGE_KEYS, UI_LIMITS } from '../../constants/uiConstants';
 import { SplashScreen } from '../Brand/SplashScreen';
@@ -27,6 +36,9 @@ import { HomeComposer } from './HomeComposer';
 import { ResultWorkspace } from './ResultWorkspace';
 import { SymbolPickerSheet } from './SymbolPickerSheet';
 import { ShareSheet } from './ShareSheet';
+import { SketchImportModal } from './SketchImportModal';
+import { SpecReviewModal } from './SpecReviewModal';
+import { SketchHelpModal } from './SketchHelpModal';
 
 interface SimpleAppViewProps {
   project: DrawingProject;
@@ -83,6 +95,8 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   const [historyItems, setHistoryItems] = useState<SavedDrawingRecord[]>(() => getSavedDrawings());
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
+  const shouldKeepListeningRef = useRef<boolean>(false);
+  const restartTimerRef = useRef<number | null>(null);
   const pendingHistoryIdRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastBackTriggerRef = useRef<number>(0);
@@ -93,6 +107,44 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   const [isShareSheetOpen, setIsShareSheetOpen] = useState<boolean>(false);
   const [isBusyExport, setIsBusyExport] = useState<boolean>(false);
   const [undoStack, setUndoStack] = useState<DrawingProject[]>([]);
+  const sketchInputRef = useRef<HTMLInputElement | null>(null);
+  const [sketchImageUrl, setSketchImageUrl] = useState<string | null>(null);
+  const [sketchFileName, setSketchFileName] = useState<string>('');
+  const [isSketchModalOpen, setIsSketchModalOpen] = useState<boolean>(false);
+  const [inputSourceType, setInputSourceType] = useState<InputSourceType>('typed');
+  const [pendingSpec, setPendingSpec] = useState<DiagramSpec | null>(null);
+  const [isSpecReviewOpen, setIsSpecReviewOpen] = useState<boolean>(false);
+  const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
+  const [isLoadingShare, setIsLoadingShare] = useState<boolean>(false);
+  const [sharedPickerItems, setSharedPickerItems] = useState<SharedImageItem[] | null>(null);
+  const [pendingReplaceItem, setPendingReplaceItem] = useState<SharedImageItem | null>(null);
+
+  const handleSketchFileSelected = useCallback((file: File) => {
+    if (!file || !file.type.startsWith('image/')) {
+      setErrorMessage('Please upload an image file (JPG, PNG, or photo) of your hand sketch.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setSketchImageUrl(reader.result);
+        setSketchFileName(file.name || 'hand_sketch.jpg');
+        setIsSketchModalOpen(true);
+        setErrorMessage(null);
+      }
+    };
+    reader.onerror = () => {
+      setErrorMessage('Could not read the selected sketch image.');
+    };
+    reader.readAsDataURL(file);
+  }, []);
+
+  const triggerSketchUpload = useCallback(() => {
+    if (sketchInputRef.current) {
+      sketchInputRef.current.value = '';
+      sketchInputRef.current.click();
+    }
+  }, []);
 
   const pushUndoSnapshot = useCallback((snapshot: DrawingProject) => {
     setUndoStack((prev) => [...prev.slice(-19), JSON.parse(JSON.stringify(snapshot))]);
@@ -124,6 +176,27 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     }
     lastBackTriggerRef.current = now;
 
+    // 0. Close share overlays, spec review, or sketch scanner modal if open
+    if (isLoadingShare) {
+      setIsLoadingShare(false);
+      return true;
+    }
+    if (pendingReplaceItem) {
+      setPendingReplaceItem(null);
+      return true;
+    }
+    if (sharedPickerItems) {
+      setSharedPickerItems(null);
+      return true;
+    }
+    if (isSpecReviewOpen) {
+      setIsSpecReviewOpen(false);
+      return true;
+    }
+    if (isSketchModalOpen) {
+      setIsSketchModalOpen(false);
+      return true;
+    }
     // 1. Close symbol picker sheet if open
     if (isSymbolPickerOpen) {
       setIsSymbolPickerOpen(false);
@@ -158,7 +231,65 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     // 6. On home screen: ask Android to show "Press back again to exit" (prevents accidental full exit)
     notifyAppExit();
     return false;
-  }, [isSymbolPickerOpen, isShareSheetOpen, isSidebarOpen, selectedSymbolId, isEditMode, screen]);
+  }, [isLoadingShare, pendingReplaceItem, sharedPickerItems, isSpecReviewOpen, isSketchModalOpen, isSymbolPickerOpen, isShareSheetOpen, isSidebarOpen, selectedSymbolId, isEditMode, screen]);
+
+  const openSharedImageItem = useCallback((item: SharedImageItem) => {
+    setSketchImageUrl(item.dataUrl);
+    setSketchFileName(item.name || 'shared_sketch.jpg');
+    setIsSketchModalOpen(true);
+    setErrorMessage(null);
+    setSharedPickerItems(null);
+    setPendingReplaceItem(null);
+  }, []);
+
+  const handleIncomingSharedImages = useCallback(
+    (images: SharedImageItem[]) => {
+      if (!images || images.length === 0) return;
+      if (images.length > 1) {
+        setSharedPickerItems(images);
+        return;
+      }
+      const single = images[0];
+      if (screen === 'result') {
+        setPendingReplaceItem(single);
+        return;
+      }
+      openSharedImageItem(single);
+    },
+    [screen, openSharedImageItem]
+  );
+
+  // Listen for Android share-target intents (cold start, backgrounded, or already open)
+  useEffect(() => {
+    const consume = () => {
+      const payload = consumePendingSharedImages();
+      if (!payload) return;
+      setIsLoadingShare(false);
+      if (!payload.ok) {
+        setErrorMessage(payload.error || 'Could not open the shared image.');
+        return;
+      }
+      if (payload.images && payload.images.length > 0) {
+        handleIncomingSharedImages(payload.images);
+      }
+    };
+
+    window.__onSharedImagesLoading = () => {
+      setIsLoadingShare(true);
+      setErrorMessage(null);
+    };
+    window.__onSharedImagesReady = () => {
+      consume();
+    };
+
+    // Check immediately in case the app was cold-started via a share intent
+    consume();
+
+    return () => {
+      delete window.__onSharedImagesLoading;
+      delete window.__onSharedImagesReady;
+    };
+  }, [handleIncomingSharedImages]);
 
   // Connect to Android native back button & gesture navigation
   useEffect(() => {
@@ -268,6 +399,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   useEffect(() => {
     window.__onAndroidVoiceResult = (transcript: string) => {
       setPromptText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      setInputSourceType('voice');
       setIsListening(false);
       setErrorMessage(null);
     };
@@ -277,29 +409,64 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
 
     if (SpeechRecognition) {
       const recog = new SpeechRecognition();
-      recog.continuous = false;
+      recog.continuous = true;
       recog.interimResults = false;
       recog.lang = 'en-IN';
 
       recog.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
-        setPromptText((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        setIsListening(false);
-        setErrorMessage(null);
-      };
-
-      recog.onerror = (event: any) => {
-        setIsListening(false);
-        if (event.error === 'not-allowed') {
-          setErrorMessage('Microphone permission denied. Enter the route details manually.');
+        let added = '';
+        for (let i = event.resultIndex || 0; i < event.results.length; i++) {
+          const res = event.results[i];
+          if (res && res.isFinal && res[0]?.transcript) {
+            added += (added ? ' ' : '') + String(res[0].transcript).trim();
+          }
+        }
+        if (added) {
+          setPromptText((prev) => (prev ? `${prev.trim()} ${added}` : added));
+          setInputSourceType('voice');
+          setErrorMessage(null);
         }
       };
 
-      recog.onend = () => setIsListening(false);
+      recog.onerror = (event: any) => {
+        const err = event?.error;
+        // Never shut off on brief silence or aborted restart when user hasn't clicked Stop
+        if (err === 'no-speech' || err === 'aborted') {
+          return;
+        }
+        shouldKeepListeningRef.current = false;
+        setIsListening(false);
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          setErrorMessage('Microphone permission denied. Enter the route details manually.');
+        } else if (err === 'audio-capture') {
+          setErrorMessage('No microphone found. Enter the route details manually.');
+        }
+      };
+
+      recog.onend = () => {
+        // Keep listening continuously until the user explicitly taps Stop!
+        if (shouldKeepListeningRef.current) {
+          if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+          restartTimerRef.current = window.setTimeout(() => {
+            if (!shouldKeepListeningRef.current) return;
+            try {
+              recog.start();
+              setIsListening(true);
+            } catch {
+              // ignore if already restarting
+            }
+          }, 120);
+        } else {
+          setIsListening(false);
+        }
+      };
       recognitionRef.current = recog;
     }
 
     return () => {
+      shouldKeepListeningRef.current = false;
+      if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+      try { recognitionRef.current?.stop?.(); } catch {}
       delete window.__onAndroidVoiceResult;
     };
   }, []);
@@ -331,33 +498,48 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   }, [screen, project]);
 
   const toggleMic = () => {
+    const recog = recognitionRef.current;
+
+    // If user is tapping Stop, stop immediately and do NOT auto-restart
+    if (isListening) {
+      shouldKeepListeningRef.current = false;
+      if (restartTimerRef.current) {
+        window.clearTimeout(restartTimerRef.current);
+        restartTimerRef.current = null;
+      }
+      try { recog?.stop(); } catch {}
+      setIsListening(false);
+      return;
+    }
+
+    // Prefer continuous Web SpeechRecognition so mic never shuts off mid-sentence
+    if (recog) {
+      setErrorMessage(null);
+      shouldKeepListeningRef.current = true;
+      try {
+        recog.lang = navigator.language || 'en-IN';
+        recog.start();
+        setIsListening(true);
+        return;
+      } catch {
+        shouldKeepListeningRef.current = false;
+      }
+    }
+
+    // Fallback to native Android speech recognizer (with extended silence timeout)
     if (triggerAndroidVoice('')) {
       setErrorMessage(null);
       return;
     }
 
-    const recog = recognitionRef.current;
-    if (!recog) {
-      setErrorMessage('Voice recognition is unavailable in this browser. Enter details manually.');
-      return;
-    }
-
-    if (isListening) {
-      recog.stop();
-      setIsListening(false);
-    } else {
-      setErrorMessage(null);
-      try {
-        recog.lang = navigator.language || 'en-IN';
-        recog.start();
-        setIsListening(true);
-      } catch {
-        setIsListening(false);
-      }
-    }
+    setErrorMessage('Voice recognition is unavailable in this browser. Enter details manually.');
   };
 
-  const commitGeneratedProject = (nextProject: DrawingProject, notice?: string) => {
+  const commitGeneratedProject = (
+    nextProject: DrawingProject,
+    notice?: string,
+    confirmedSpec?: DiagramSpec
+  ) => {
     setErrorMessage(null);
     setDimensionProposal(null);
     setIsEditMode(false);
@@ -365,7 +547,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     setUndoStack([]);
     onUpdateProject(nextProject);
 
-    const rec = saveDrawingRecord(nextProject, '', promptText.trim());
+    const rec = saveDrawingRecord(nextProject, '', promptText.trim(), confirmedSpec);
     pendingHistoryIdRef.current = rec.id;
     setActiveHistoryId(rec.id);
     setHistoryItems(getSavedDrawings());
@@ -375,21 +557,47 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     }
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     if (!promptText.trim()) {
       setErrorMessage('Enter a signalling cable route description before generating.');
       return;
     }
 
-    const result = parseNaturalLanguagePrompt(promptText);
-    if (result.error) {
-      setDimensionProposal(null);
-      setErrorMessage(result.error);
+    setErrorMessage(null);
+    setDimensionProposal(null);
+    const source: 'typed' | 'voice' = inputSourceType === 'voice' ? 'voice' : 'typed';
+    const outcome = await extractSpecFromText(promptText, source);
+
+    if (!outcome.ok) {
+      setErrorMessage(outcome.message);
       return;
     }
 
-    // Automatically calibrate unmeasured or mismatched segment totals without blocking on errors
-    commitGeneratedProject(result.project);
+    const validation = validateDiagramSpec(outcome.data);
+    if (validation.status === 'unreadable') {
+      setErrorMessage('Could not read a diagram from this input');
+      return;
+    }
+
+    // If all extracted details are complete and consistent, generate immediately!
+    if (validation.status === 'valid') {
+      try {
+        const project = buildProjectFromSpec(outcome.data);
+        const totalLen = project.segments.reduce((acc, s) => acc + s.length, 0);
+        commitGeneratedProject(
+          project,
+          `Generated diagram for ${project.startNode.id} to ${project.endNode.id} (${totalLen} m).`,
+          outcome.data
+        );
+        return;
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Please review the extracted details.');
+      }
+    }
+
+    // Only open the edit form when something is missing, inconsistent, or unclear
+    setPendingSpec(outcome.data);
+    setIsSpecReviewOpen(true);
   };
 
   const handleChangeDrawingVariant = (variant: DrawingVariant) => {
@@ -670,6 +878,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
           promptText={promptText}
           onPromptChange={(val) => {
             setPromptText(val);
+            if (!val.trim()) setInputSourceType('typed');
             setErrorMessage(null);
             setDimensionProposal(null);
           }}
@@ -684,6 +893,9 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
           onDismissDimensionProposal={() => setDimensionProposal(null)}
           onOpenUpdates={onOpenUpdates}
           isUpdateAvailable={isUpdateAvailable}
+          onUploadSketch={triggerSketchUpload}
+          onDropSketchFile={handleSketchFileSelected}
+          onOpenHelp={() => setIsHelpOpen(true)}
         />
       ) : (
         <>
@@ -740,6 +952,155 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
             isBusy={isBusyExport}
           />
         </>
+      )}
+
+      <input
+        ref={sketchInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) handleSketchFileSelected(file);
+        }}
+      />
+
+      <SketchImportModal
+        isOpen={isSketchModalOpen}
+        imageDataUrl={sketchImageUrl}
+        fileName={sketchFileName}
+        onClose={() => setIsSketchModalOpen(false)}
+        onPickAnotherImage={triggerSketchUpload}
+        onOpenHelp={() => setIsHelpOpen(true)}
+        onGenerateProject={(sketchProject, summary, confirmedSpec) => {
+          setIsSketchModalOpen(false);
+          commitGeneratedProject(sketchProject, summary, confirmedSpec);
+        }}
+      />
+
+      <SpecReviewModal
+        isOpen={isSpecReviewOpen}
+        initialSpec={pendingSpec}
+        onClose={() => setIsSpecReviewOpen(false)}
+        onConfirmProject={(confirmedProject, summary, confirmedSpec) => {
+          setIsSpecReviewOpen(false);
+          setPendingSpec(null);
+          commitGeneratedProject(confirmedProject, summary, confirmedSpec);
+        }}
+      />
+
+      <SketchHelpModal
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
+        onTryExample={() => {
+          setPendingSpec(createHelpExampleSpec());
+          setIsSpecReviewOpen(true);
+        }}
+      />
+
+      {/* Loading Shared Image Overlay */}
+      {isLoadingShare && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-white p-6 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="w-12 h-12 rounded-full border-4 border-sky-400 border-t-transparent animate-spin" />
+          <p className="text-base font-bold">Loading shared image...</p>
+          <p className="text-xs text-white/75">Copying safely to device cache &amp; preparing sketch scanner</p>
+        </div>
+      )}
+
+      {/* Multiple Shared Images Picker */}
+      {sharedPickerItems && sharedPickerItems.length > 1 && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose a shared image"
+        >
+          <div className="w-full max-w-md bg-surface-card text-ink-primary rounded-3xl border border-line/70 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-line/50">
+              <h2 className="text-base font-bold">Select a Sketch Image</h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                {sharedPickerItems.length} images were shared. Choose one to scan.
+              </p>
+            </div>
+            <div className="p-4 grid grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto">
+              {sharedPickerItems.map((item, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    if (screen === 'result') {
+                      setSharedPickerItems(null);
+                      setPendingReplaceItem(item);
+                    } else {
+                      openSharedImageItem(item);
+                    }
+                  }}
+                  className="rounded-2xl border border-line/70 bg-surface-subtle/50 overflow-hidden hover:border-primary transition-all text-left"
+                >
+                  <img
+                    src={item.dataUrl}
+                    alt={item.name}
+                    className="w-full h-28 object-cover bg-[#0B121B]"
+                  />
+                  <div className="px-2.5 py-1.5 text-[11px] font-semibold truncate">{item.name}</div>
+                </button>
+              ))}
+            </div>
+            <div className="px-5 py-3 border-t border-line/50 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSharedPickerItems(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold border border-line hover:bg-surface-hover"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Replace Current Drawing Dialog */}
+      {pendingReplaceItem && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Replace current drawing"
+        >
+          <div className="w-full max-w-sm bg-surface-card text-ink-primary rounded-3xl border border-line/70 shadow-2xl overflow-hidden">
+            <img
+              src={pendingReplaceItem.dataUrl}
+              alt={pendingReplaceItem.name}
+              className="w-full h-36 object-contain bg-[#0B121B]"
+            />
+            <div className="p-5 space-y-2">
+              <h2 className="text-base font-bold">Replace current drawing?</h2>
+              <p className="text-xs text-ink-secondary">
+                A new image (<strong>{pendingReplaceItem.name}</strong>) was shared. Do you want to scan it and replace your current open drawing?
+              </p>
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingReplaceItem(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold border border-line hover:bg-surface-hover"
+                >
+                  Keep Current
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openSharedImageItem(pendingReplaceItem)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-primary text-white hover:opacity-90"
+                >
+                  Open Shared Sketch
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />

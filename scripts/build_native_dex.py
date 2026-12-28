@@ -152,6 +152,8 @@ public abstract class ContentResolver {
     public final OutputStream openOutputStream(Uri uri) throws FileNotFoundException { return null; }
     public final int update(Uri uri, ContentValues values, String where, String[] selectionArgs) { return 0; }
     public final int delete(Uri url, String where, String[] selectionArgs) { return 0; }
+    public final java.io.InputStream openInputStream(Uri uri) throws FileNotFoundException { return null; }
+    public final String getType(Uri uri) { return null; }
 }
 """,
     "android/content/ClipData.java": """
@@ -168,13 +170,27 @@ import android.os.Parcelable;
 import java.util.ArrayList;
 public class Intent {
     public static final String ACTION_VIEW = "android.intent.action.VIEW";
+    public static final String ACTION_SEND = "android.intent.action.SEND";
+    public static final String ACTION_SEND_MULTIPLE = "android.intent.action.SEND_MULTIPLE";
+    public static final String ACTION_GET_CONTENT = "android.intent.action.GET_CONTENT";
+    public static final String CATEGORY_OPENABLE = "android.intent.category.OPENABLE";
+    public static final String EXTRA_STREAM = "android.intent.extra.STREAM";
     public static final int FLAG_ACTIVITY_NEW_TASK = 0x10000000;
     public Intent(String action) {}
     public Intent(String action, Uri uri) {}
+    public String getAction() { return null; }
+    public String getType() { return null; }
+    public Intent addCategory(String category) { return this; }
     public Intent setType(String type) { return this; }
     public Intent setDataAndType(Uri data, String type) { return this; }
+    public Uri getData() { return null; }
     public Intent putExtra(String name, String value) { return this; }
+    public Intent putExtra(String name, long value) { return this; }
     public Intent putExtra(String name, Parcelable value) { return this; }
+    public <T extends Parcelable> T getParcelableExtra(String name) { return null; }
+    public <T> T getParcelableExtra(String name, Class<T> clazz) { return null; }
+    public <T extends Parcelable> ArrayList<T> getParcelableArrayListExtra(String name) { return null; }
+    public <T> ArrayList<T> getParcelableArrayListExtra(String name, Class<T> clazz) { return null; }
     public void setClipData(ClipData clip) {}
     public Intent addFlags(int flags) { return this; }
     public ArrayList<String> getStringArrayListExtra(String name) { return null; }
@@ -212,7 +228,55 @@ public class MediaScannerConnection {
 package android.util;
 public class Base64 {
     public static final int DEFAULT = 0;
+    public static final int NO_WRAP = 2;
     public static byte[] decode(String str, int flags) { return null; }
+    public static String encodeToString(byte[] input, int flags) { return null; }
+}
+""",
+    "android/graphics/Matrix.java": """
+package android.graphics;
+public class Matrix {
+    public Matrix() {}
+    public boolean postRotate(float degrees) { return true; }
+}
+""",
+    "android/graphics/Bitmap.java": """
+package android.graphics;
+import java.io.OutputStream;
+public final class Bitmap {
+    public enum CompressFormat { JPEG, PNG, WEBP }
+    public int getWidth() { return 0; }
+    public int getHeight() { return 0; }
+    public boolean compress(CompressFormat format, int quality, OutputStream stream) { return false; }
+    public void recycle() {}
+    public static Bitmap createBitmap(Bitmap source, int x, int y, int width, int height, Matrix m, boolean filter) { return null; }
+}
+""",
+    "android/graphics/BitmapFactory.java": """
+package android.graphics;
+public class BitmapFactory {
+    public static class Options {
+        public boolean inJustDecodeBounds;
+        public int inSampleSize;
+        public int outWidth;
+        public int outHeight;
+        public String outMimeType;
+        public Options() {}
+    }
+    public static Bitmap decodeFile(String pathName, Options opts) { return null; }
+}
+""",
+    "android/media/ExifInterface.java": """
+package android.media;
+import java.io.IOException;
+public class ExifInterface {
+    public static final String TAG_ORIENTATION = "Orientation";
+    public static final int ORIENTATION_NORMAL = 1;
+    public static final int ORIENTATION_ROTATE_90 = 6;
+    public static final int ORIENTATION_ROTATE_180 = 3;
+    public static final int ORIENTATION_ROTATE_270 = 8;
+    public ExifInterface(String filename) throws IOException {}
+    public int getAttributeInt(String tag, int defaultValue) { return defaultValue; }
 }
 """,
     "android/view/View.java": """
@@ -242,6 +306,9 @@ import android.view.Window;
 public class Activity extends Context {
     public static final int RESULT_OK = -1;
     protected void onCreate(Bundle savedInstanceState) {}
+    protected void onNewIntent(Intent intent) {}
+    public void setIntent(Intent newIntent) {}
+    public Intent getIntent() { return null; }
     protected void onResume() {}
     public void setContentView(View view) {}
     public void finishAffinity() {}
@@ -325,8 +392,11 @@ public class WebViewClient {
 """,
     "android/webkit/WebChromeClient.java": """
 package android.webkit;
+import android.net.Uri;
 public class WebChromeClient {
+    public static abstract class FileChooserParams {}
     public WebChromeClient() {}
+    public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) { return false; }
 }
 """,
     "android/webkit/WebView.java": """
@@ -383,6 +453,7 @@ def build_dex(output_dex_path: str):
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "UpdateInstaller.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "UiAction.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "AppWebViewClient.java"),
+            os.path.join(src_root, "in", "gov", "railnet", "raildraw", "ShareIntentHandler.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "MainActivity.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "RailDrawBridge.java"),
         ]

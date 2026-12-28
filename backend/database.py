@@ -78,12 +78,7 @@ def init_db():
 
     conn.commit()
 
-    # Check if seed projects exist
-    c.execute("SELECT COUNT(*) FROM projects")
-    count = c.fetchone()[0]
-    if count == 0:
-        seed_default_projects(conn)
-
+    # Production DB starts empty — never auto-seed sample/mock diagrams.
     conn.close()
 
 def seed_default_projects(conn):
