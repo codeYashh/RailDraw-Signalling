@@ -6,6 +6,11 @@ interface NativeAndroidBridge {
   shareImage: (base64Png: string, fileName: string, shareText: string) => string;
   sharePdf: (base64Pdf: string, fileName: string, shareText: string) => string;
   startVoiceInput: (langTag: string) => void;
+  startNativeVoice?: (langTag: string) => string;
+  pauseNativeVoice?: () => void;
+  stopNativeVoice?: () => void;
+  setNativeVoiceLang?: (langTag: string) => void;
+  openAppPermissionSettings?: () => void;
   setThemeMode: (isDark: boolean) => void;
   isNativeAndroid: () => boolean;
   exitApp?: () => void;
@@ -36,6 +41,7 @@ declare global {
   interface Window {
     AndroidBridge?: NativeAndroidBridge;
     __onAndroidVoiceResult?: (transcript: string) => void;
+    __onNativeVoiceEvent?: (type: string, payload: string) => void;
     __onSharedImagesLoading?: (count: number) => void;
     __onSharedImagesReady?: () => void;
     __onNativeUpdateCheckResult?: (versionJson: string, latestTag: string) => void;
@@ -198,6 +204,47 @@ export function triggerAndroidVoice(langTag: string): boolean {
   }
   window.AndroidBridge.startVoiceInput(langTag);
   return true;
+}
+
+export function hasNativeContinuousVoice(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidBridge?.startNativeVoice === 'function'
+  );
+}
+
+export function startNativeContinuousVoice(langTag: string): boolean {
+  try {
+    if (window.AndroidBridge?.startNativeVoice) {
+      const res = window.AndroidBridge.startNativeVoice(langTag);
+      return Boolean(res && res.startsWith('OK'));
+    }
+  } catch {}
+  return false;
+}
+
+export function pauseNativeContinuousVoice(): void {
+  try {
+    window.AndroidBridge?.pauseNativeVoice?.();
+  } catch {}
+}
+
+export function stopNativeContinuousVoice(): void {
+  try {
+    window.AndroidBridge?.stopNativeVoice?.();
+  } catch {}
+}
+
+export function setNativeContinuousVoiceLang(langTag: string): void {
+  try {
+    window.AndroidBridge?.setNativeVoiceLang?.(langTag);
+  } catch {}
+}
+
+export function openAppPermissionSettings(): void {
+  try {
+    window.AndroidBridge?.openAppPermissionSettings?.();
+  } catch {}
 }
 
 export function syncAndroidSystemBars(isDark: boolean): void {

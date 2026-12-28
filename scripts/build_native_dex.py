@@ -10,7 +10,75 @@ public interface Parcelable {}
 """,
     "android/os/Bundle.java": """
 package android.os;
-public class Bundle {}
+import java.util.ArrayList;
+public class Bundle {
+    public ArrayList<String> getStringArrayList(String key) { return null; }
+}
+""",
+    "android/os/Looper.java": """
+package android.os;
+public final class Looper {
+    public static Looper getMainLooper() { return null; }
+}
+""",
+    "android/os/Handler.java": """
+package android.os;
+public class Handler {
+    public Handler(Looper looper) {}
+    public final boolean post(Runnable r) { return false; }
+    public final boolean postDelayed(Runnable r, long delayMillis) { return false; }
+    public final void removeCallbacks(Runnable r) {}
+}
+""",
+    "android/speech/RecognitionListener.java": """
+package android.speech;
+import android.os.Bundle;
+public interface RecognitionListener {
+    void onReadyForSpeech(Bundle params);
+    void onBeginningOfSpeech();
+    void onRmsChanged(float rmsdB);
+    void onBufferReceived(byte[] buffer);
+    void onEndOfSpeech();
+    void onError(int error);
+    void onResults(Bundle results);
+    void onPartialResults(Bundle partialResults);
+    void onEvent(int eventType, Bundle params);
+}
+""",
+    "android/speech/SpeechRecognizer.java": """
+package android.speech;
+import android.content.Context;
+import android.content.Intent;
+public class SpeechRecognizer {
+    public static final String RESULTS_RECOGNITION = "results_recognition";
+    public static final int ERROR_NETWORK_TIMEOUT = 1;
+    public static final int ERROR_NETWORK = 2;
+    public static final int ERROR_AUDIO = 3;
+    public static final int ERROR_SERVER = 4;
+    public static final int ERROR_CLIENT = 5;
+    public static final int ERROR_SPEECH_TIMEOUT = 6;
+    public static final int ERROR_NO_MATCH = 7;
+    public static final int ERROR_RECOGNIZER_BUSY = 8;
+    public static final int ERROR_INSUFFICIENT_PERMISSIONS = 9;
+    public static boolean isRecognitionAvailable(Context context) { return false; }
+    public static SpeechRecognizer createSpeechRecognizer(Context context) { return null; }
+    public void setRecognitionListener(RecognitionListener listener) {}
+    public void startListening(Intent recognizerIntent) {}
+    public void stopListening() {}
+    public void cancel() {}
+    public void destroy() {}
+}
+""",
+    "android/webkit/PermissionRequest.java": """
+package android.webkit;
+import android.net.Uri;
+public abstract class PermissionRequest {
+    public static final String RESOURCE_AUDIO_CAPTURE = "android.webkit.resource.AUDIO_CAPTURE";
+    public abstract Uri getOrigin();
+    public abstract String[] getResources();
+    public abstract void grant(String[] resources);
+    public abstract void deny();
+}
 """,
     "android/os/Build.java": """
 package android.os;
@@ -78,6 +146,7 @@ public class PackageInfo {
 package android.content.pm;
 public abstract class PackageManager {
     public static final int GET_SIGNATURES = 0x00000040;
+    public static final int PERMISSION_GRANTED = 0;
     public static class NameNotFoundException extends Exception {}
     public boolean canRequestPackageInstalls() { return true; }
     public PackageInfo getPackageInfo(String packageName, int flags) throws NameNotFoundException { return null; }
@@ -104,6 +173,7 @@ public class Context {
     public PackageManager getPackageManager() { return null; }
     public AssetManager getAssets() { return null; }
     public String getPackageName() { return null; }
+    public int checkSelfPermission(String permission) { return 0; }
 }
 """,
     "android/content/ContentProvider.java": """
@@ -186,8 +256,10 @@ public class Intent {
     public Intent addCategory(String category) { return this; }
     public Intent setType(String type) { return this; }
     public Intent setDataAndType(Uri data, String type) { return this; }
+    public Intent setData(Uri data) { return this; }
     public Uri getData() { return null; }
     public Intent putExtra(String name, String value) { return this; }
+    public Intent putExtra(String name, int value) { return this; }
     public Intent putExtra(String name, long value) { return this; }
     public Intent putExtra(String name, boolean value) { return this; }
     public Intent putExtra(String name, Parcelable value) { return this; }
@@ -320,6 +392,9 @@ public class Activity extends Context {
     public void finish() {}
     public void onBackPressed() {}
     protected void onDestroy() {}
+    public final void requestPermissions(String[] permissions, int requestCode) {}
+    public boolean shouldShowRequestPermissionRationale(String permission) { return false; }
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {}
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {}
     public void startActivity(Intent intent) {}
     public void startActivityForResult(Intent intent, int requestCode) {}
@@ -402,6 +477,7 @@ public class WebChromeClient {
     public static abstract class FileChooserParams {}
     public WebChromeClient() {}
     public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) { return false; }
+    public void onPermissionRequest(PermissionRequest request) {}
 }
 """,
     "android/webkit/WebView.java": """
@@ -456,6 +532,7 @@ def build_dex(output_dex_path: str):
         # Note: ApkFileProvider & UpdateInstaller are intentionally excluded from classes.dex
         # for Google Play Protect hardening (no REQUEST_INSTALL_PACKAGES / self-install dropper code).
         app_java = [
+            os.path.join(src_root, "in", "gov", "railnet", "raildraw", "VoiceRecognizerManager.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "UiAction.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "AppWebViewClient.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "ShareIntentHandler.java"),

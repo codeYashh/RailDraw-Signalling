@@ -24,6 +24,8 @@ interface HomeComposerProps {
   onClearPrompt?: () => void;
   onGenerate: () => void;
   errorMessage: string | null;
+  showOpenMicSettings?: boolean;
+  onOpenMicSettings?: () => void;
   dimensionProposal: DimensionProposal | null;
   onApproveDimensionProposal: (approvedProject: DrawingProject, label: string) => void;
   onDismissDimensionProposal: () => void;
@@ -52,6 +54,8 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
   onClearPrompt,
   onGenerate,
   errorMessage,
+  showOpenMicSettings = false,
+  onOpenMicSettings,
   dimensionProposal,
   onApproveDimensionProposal,
   onDismissDimensionProposal,
@@ -257,7 +261,18 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
                 className="mt-3 px-4 py-2.5 rounded-2xl border border-status-error-border bg-status-error-bg/90 text-status-error text-xs font-medium flex items-start gap-2 backdrop-blur-md"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{errorMessage}</span>
+                <div className="flex-1 space-y-2">
+                  <span className="block">{errorMessage}</span>
+                  {showOpenMicSettings && onOpenMicSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenMicSettings}
+                      className="px-3 py-1 rounded-full bg-surface-card border border-status-error-border text-status-error font-bold text-[11px] hover:bg-surface-hover"
+                    >
+                      Open App Settings
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

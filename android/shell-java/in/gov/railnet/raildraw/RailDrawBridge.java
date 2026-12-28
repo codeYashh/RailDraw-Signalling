@@ -238,7 +238,38 @@ public class RailDrawBridge {
 
     @JavascriptInterface
     public void startVoiceInput(String langTag) {
-        activity.runOnUiThread(new UiAction(UiAction.MODE_START_VOICE, activity, null, false, langTag, null, null));
+        startNativeVoice(langTag);
+    }
+
+    @JavascriptInterface
+    public String startNativeVoice(String langTag) {
+        VoiceRecognizerManager mgr = activity.getVoiceManager();
+        if (mgr == null) return "ERR:Voice manager unavailable";
+        mgr.start(langTag);
+        return "OK";
+    }
+
+    @JavascriptInterface
+    public void pauseNativeVoice() {
+        VoiceRecognizerManager mgr = activity.getVoiceManager();
+        if (mgr != null) mgr.pause();
+    }
+
+    @JavascriptInterface
+    public void stopNativeVoice() {
+        VoiceRecognizerManager mgr = activity.getVoiceManager();
+        if (mgr != null) mgr.stop();
+    }
+
+    @JavascriptInterface
+    public void setNativeVoiceLang(String langTag) {
+        VoiceRecognizerManager mgr = activity.getVoiceManager();
+        if (mgr != null) mgr.setLang(langTag);
+    }
+
+    @JavascriptInterface
+    public void openAppPermissionSettings() {
+        activity.openAppSettings();
     }
 
     @JavascriptInterface

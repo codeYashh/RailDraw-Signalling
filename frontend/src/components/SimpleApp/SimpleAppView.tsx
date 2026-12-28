@@ -23,6 +23,12 @@ import {
   sharePngNatively,
   sharePdfNatively,
   triggerAndroidVoice,
+  hasNativeContinuousVoice,
+  startNativeContinuousVoice,
+  pauseNativeContinuousVoice,
+  stopNativeContinuousVoice,
+  setNativeContinuousVoiceLang,
+  openAppPermissionSettings,
   syncAndroidSystemBars,
   notifyAppExit,
   consumePendingSharedImages,
@@ -99,6 +105,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   const [voiceLang, setVoiceLang] = useState<VoiceLang>('en-IN');
   const [voiceInterim, setVoiceInterim] = useState<string>('');
   const [inactivitySecondsLeft, setInactivitySecondsLeft] = useState<number | null>(null);
+  const [showOpenMicSettings, setShowOpenMicSettings] = useState<boolean>(false);
   const isListening = voiceStatus === 'listening';
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [dimensionProposal, setDimensionProposal] = useState<DimensionProposal | null>(null);
@@ -450,19 +457,65 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     window.__onAndroidVoiceResult = (transcript: string) => {
       const cleaned = String(transcript || '').trim();
       if (!cleaned) return;
-      const cur = controller.getState().buffer.trim();
-      controller.setBuffer(cur ? `${cur} ${cleaned}` : cleaned);
+      setPromptText((prev) => {
+        const next = prev.trim() ? `${prev.trim()} ${cleaned}` : cleaned;
+        controller.setBuffer(next);
+        return next;
+      });
       setInputSourceType('voice');
       setErrorMessage(null);
+      setShowOpenMicSettings(false);
+    };
+
+    window.__onNativeVoiceEvent = (type: string, payload: string) => {
+      if (type === 'state') {
+        const st = payload as VoiceStatus;
+        setVoiceStatus(st);
+        if (st === 'listening') {
+          setErrorMessage(null);
+          setShowOpenMicSettings(false);
+        } else if (st === 'idle' || st === 'paused') {
+          setVoiceInterim('');
+          setInactivitySecondsLeft(null);
+        }
+      } else if (type === 'partial') {
+        setVoiceInterim(String(payload || ''));
+      } else if (type === 'final') {
+        const cleaned = String(payload || '').trim();
+        if (cleaned) {
+          setPromptText((prev) => (prev.trim() ? `${prev.trim()} ${cleaned}` : cleaned));
+          setInputSourceType('voice');
+          setErrorMessage(null);
+          setShowOpenMicSettings(false);
+        }
+        setVoiceInterim('');
+      } else if (type === 'countdown') {
+        const n = payload ? Number(payload) : NaN;
+        setInactivitySecondsLeft(Number.isFinite(n) && n > 0 ? n : null);
+      } else if (type === 'error') {
+        setErrorMessage(String(payload || 'Voice input failed.'));
+        setShowOpenMicSettings(false);
+      } else if (type === 'perm_denied_forever') {
+        setErrorMessage(String(payload || 'Microphone permission is required.'));
+        setShowOpenMicSettings(true);
+      }
     };
 
     const handleVisibility = () => {
       if (document.hidden) {
-        controller.handleBackground();
+        if (hasNativeContinuousVoice()) {
+          pauseNativeContinuousVoice();
+        } else {
+          controller.handleBackground();
+        }
       }
     };
     const handleNativePause = () => {
-      controller.handleBackground();
+      if (hasNativeContinuousVoice()) {
+        pauseNativeContinuousVoice();
+      } else {
+        controller.handleBackground();
+      }
     };
     (window as any).__onAppPause = handleNativePause;
     document.addEventListener('visibilitychange', handleVisibility);
@@ -474,6 +527,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handleNativePause);
       delete window.__onAndroidVoiceResult;
+      delete window.__onNativeVoiceEvent;
       delete (window as any).__onAppPause;
     };
   }, []);
@@ -505,6 +559,20 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   }, [screen, project]);
 
   const toggleMic = () => {
+    // 1. Inside Android APK: ALWAYS use native Android SpeechRecognizer directly
+    // (Android System WebView does NOT reliably support webkitSpeechRecognition!)
+    if (hasNativeContinuousVoice()) {
+      if (voiceStatus === 'listening') {
+        stopNativeContinuousVoice();
+        return;
+      }
+      setErrorMessage(null);
+      setShowOpenMicSettings(false);
+      startNativeContinuousVoice(voiceLang);
+      return;
+    }
+
+    // 2. Web browser path: use resilient ContinuousVoiceController
     const ctrl = voiceCtrlRef.current;
     if (!ctrl) return;
 
@@ -514,6 +582,7 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
     }
 
     setErrorMessage(null);
+    setShowOpenMicSettings(false);
     ctrl.setBuffer(promptText);
     const hasWebSpeech = Boolean(
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
@@ -522,7 +591,6 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
       return;
     }
 
-    // Fallback to native Android speech recognizer with extended silence tolerance & selected lang
     if (triggerAndroidVoice(voiceLang)) {
       setErrorMessage(null);
       return;
@@ -532,6 +600,16 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   };
 
   const pauseOrResumeMic = () => {
+    if (hasNativeContinuousVoice()) {
+      if (voiceStatus === 'listening') {
+        pauseNativeContinuousVoice();
+      } else {
+        setErrorMessage(null);
+        setShowOpenMicSettings(false);
+        startNativeContinuousVoice(voiceLang);
+      }
+      return;
+    }
     const ctrl = voiceCtrlRef.current;
     if (!ctrl) return;
     if (voiceStatus === 'listening') {
@@ -545,15 +623,23 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
 
   const toggleVoiceLang = () => {
     const next: VoiceLang = voiceLang === 'en-IN' ? 'hi-IN' : 'en-IN';
-    voiceCtrlRef.current?.setLang(next);
+    if (hasNativeContinuousVoice()) {
+      setNativeContinuousVoiceLang(next);
+    } else {
+      voiceCtrlRef.current?.setLang(next);
+    }
     setVoiceLang(next);
   };
 
   const clearVoicePrompt = () => {
+    if (hasNativeContinuousVoice()) {
+      stopNativeContinuousVoice();
+    }
     voiceCtrlRef.current?.clear();
     setPromptText('');
     setVoiceInterim('');
     setErrorMessage(null);
+    setShowOpenMicSettings(false);
     setDimensionProposal(null);
     setInputSourceType('typed');
   };
@@ -915,6 +1001,8 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
           onClearPrompt={clearVoicePrompt}
           onGenerate={handleGenerate}
           errorMessage={errorMessage}
+          showOpenMicSettings={showOpenMicSettings}
+          onOpenMicSettings={openAppPermissionSettings}
           dimensionProposal={dimensionProposal}
           onApproveDimensionProposal={(approvedProject, label) =>
             commitGeneratedProject(approvedProject, label)
