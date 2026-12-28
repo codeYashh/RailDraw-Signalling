@@ -23,6 +23,10 @@ public class MainActivity extends Activity implements DownloadListener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // Global uncaught exception handler: persist diagnostic note safely instead of losing work silently
+        final Thread.UncaughtExceptionHandler defaultHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new CrashLoggerHandler(this, defaultHandler));
+
         boolean isDark = false;
         try {
             isDark = getSharedPreferences("raildraw_prefs", 0).getBoolean("is_dark", false);
@@ -83,6 +87,16 @@ public class MainActivity extends Activity implements DownloadListener {
     public boolean openUpdateInBrowser(String apkUrl) {
         openUrl(apkUrl);
         return true;
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (webView != null) {
+            try {
+                webView.evaluateJavascript("if(window.__onAppPause){window.__onAppPause();}", null);
+            } catch (Throwable ignored) {}
+        }
     }
 
     @Override
@@ -170,6 +184,31 @@ public class MainActivity extends Activity implements DownloadListener {
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams fileChooserParams) {
             return activity.openSketchFileChooser(callback);
+        }
+    }
+
+    private static class CrashLoggerHandler implements Thread.UncaughtExceptionHandler {
+        private final MainActivity activity;
+        private final Thread.UncaughtExceptionHandler previous;
+
+        CrashLoggerHandler(MainActivity activity, Thread.UncaughtExceptionHandler previous) {
+            this.activity = activity;
+            this.previous = previous;
+        }
+
+        @Override
+        public void uncaughtException(Thread t, Throwable e) {
+            try {
+                String msg = (e != null && e.getMessage() != null) ? e.getMessage() : "Unexpected error";
+                activity.getSharedPreferences("raildraw_prefs", 0)
+                    .edit()
+                    .putString("last_crash_msg", msg)
+                    .putLong("last_crash_time", System.currentTimeMillis())
+                    .commit();
+            } catch (Throwable ignored) {}
+            if (previous != null) {
+                previous.uncaughtException(t, e);
+            }
         }
     }
 

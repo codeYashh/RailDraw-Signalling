@@ -39,6 +39,9 @@ import { ShareSheet } from './ShareSheet';
 import { SketchImportModal } from './SketchImportModal';
 import { SpecReviewModal } from './SpecReviewModal';
 import { SketchHelpModal } from './SketchHelpModal';
+import { ContinuousVoiceController, VoiceLang, VoiceStatus } from '../../services/voiceEngine';
+
+const PROMPT_DRAFT_KEY = 'raildraw_prompt_draft_v1';
 
 interface SimpleAppViewProps {
   project: DrawingProject;
@@ -85,8 +88,18 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   }, [isDark, propIsDark]);
 
   const [screen, setScreen] = useState<'home' | 'result'>('home');
-  const [promptText, setPromptText] = useState<string>('');
-  const [isListening, setIsListening] = useState<boolean>(false);
+  const [promptText, setPromptText] = useState<string>(() => {
+    try {
+      return localStorage.getItem(PROMPT_DRAFT_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle');
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>('en-IN');
+  const [voiceInterim, setVoiceInterim] = useState<string>('');
+  const [inactivitySecondsLeft, setInactivitySecondsLeft] = useState<number | null>(null);
+  const isListening = voiceStatus === 'listening';
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [dimensionProposal, setDimensionProposal] = useState<DimensionProposal | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -94,12 +107,20 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [historyItems, setHistoryItems] = useState<SavedDrawingRecord[]>(() => getSavedDrawings());
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
-  const recognitionRef = useRef<any>(null);
-  const shouldKeepListeningRef = useRef<boolean>(false);
-  const restartTimerRef = useRef<number | null>(null);
+  const voiceCtrlRef = useRef<ContinuousVoiceController | null>(null);
   const pendingHistoryIdRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastBackTriggerRef = useRef<number>(0);
+
+  // Autosave draft prompt so work is never lost on rotation, crash, or app close
+  useEffect(() => {
+    try {
+      if (promptText) localStorage.setItem(PROMPT_DRAFT_KEY, promptText);
+      else localStorage.removeItem(PROMPT_DRAFT_KEY);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [promptText]);
 
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
   const [selectedSymbolId, setSelectedSymbolId] = useState<string | null>(null);
@@ -397,77 +418,63 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   }, []);
 
   useEffect(() => {
-    window.__onAndroidVoiceResult = (transcript: string) => {
-      setPromptText((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      setInputSourceType('voice');
-      setIsListening(false);
-      setErrorMessage(null);
-    };
-
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
-    if (SpeechRecognition) {
-      const recog = new SpeechRecognition();
-      recog.continuous = true;
-      recog.interimResults = false;
-      recog.lang = 'en-IN';
-
-      recog.onresult = (event: any) => {
-        let added = '';
-        for (let i = event.resultIndex || 0; i < event.results.length; i++) {
-          const res = event.results[i];
-          if (res && res.isFinal && res[0]?.transcript) {
-            added += (added ? ' ' : '') + String(res[0].transcript).trim();
-          }
+    const controller = new ContinuousVoiceController({
+      createRecognizer: () => (SpeechRecognition ? new SpeechRecognition() : null),
+      initialLang: 'en-IN',
+      initialBuffer: (() => {
+        try {
+          return localStorage.getItem(PROMPT_DRAFT_KEY) || '';
+        } catch {
+          return '';
         }
-        if (added) {
-          setPromptText((prev) => (prev ? `${prev.trim()} ${added}` : added));
+      })(),
+      onStateChange: (st) => {
+        setVoiceStatus(st.status);
+        setVoiceLang(st.lang);
+        setVoiceInterim(st.interim);
+        setInactivitySecondsLeft(st.inactivitySecondsLeft);
+        setPromptText(st.buffer);
+        if (st.buffer.trim()) {
           setInputSourceType('voice');
-          setErrorMessage(null);
         }
-      };
+        if (st.error) {
+          setErrorMessage(st.error);
+        }
+      },
+    });
+    voiceCtrlRef.current = controller;
 
-      recog.onerror = (event: any) => {
-        const err = event?.error;
-        // Never shut off on brief silence or aborted restart when user hasn't clicked Stop
-        if (err === 'no-speech' || err === 'aborted') {
-          return;
-        }
-        shouldKeepListeningRef.current = false;
-        setIsListening(false);
-        if (err === 'not-allowed' || err === 'service-not-allowed') {
-          setErrorMessage('Microphone permission denied. Enter the route details manually.');
-        } else if (err === 'audio-capture') {
-          setErrorMessage('No microphone found. Enter the route details manually.');
-        }
-      };
+    window.__onAndroidVoiceResult = (transcript: string) => {
+      const cleaned = String(transcript || '').trim();
+      if (!cleaned) return;
+      const cur = controller.getState().buffer.trim();
+      controller.setBuffer(cur ? `${cur} ${cleaned}` : cleaned);
+      setInputSourceType('voice');
+      setErrorMessage(null);
+    };
 
-      recog.onend = () => {
-        // Keep listening continuously until the user explicitly taps Stop!
-        if (shouldKeepListeningRef.current) {
-          if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
-          restartTimerRef.current = window.setTimeout(() => {
-            if (!shouldKeepListeningRef.current) return;
-            try {
-              recog.start();
-              setIsListening(true);
-            } catch {
-              // ignore if already restarting
-            }
-          }, 120);
-        } else {
-          setIsListening(false);
-        }
-      };
-      recognitionRef.current = recog;
-    }
+    const handleVisibility = () => {
+      if (document.hidden) {
+        controller.handleBackground();
+      }
+    };
+    const handleNativePause = () => {
+      controller.handleBackground();
+    };
+    (window as any).__onAppPause = handleNativePause;
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleNativePause);
 
     return () => {
-      shouldKeepListeningRef.current = false;
-      if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
-      try { recognitionRef.current?.stop?.(); } catch {}
+      controller.destroy();
+      voiceCtrlRef.current = null;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleNativePause);
       delete window.__onAndroidVoiceResult;
+      delete (window as any).__onAppPause;
     };
   }, []);
 
@@ -498,41 +505,57 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   }, [screen, project]);
 
   const toggleMic = () => {
-    const recog = recognitionRef.current;
+    const ctrl = voiceCtrlRef.current;
+    if (!ctrl) return;
 
-    // If user is tapping Stop, stop immediately and do NOT auto-restart
-    if (isListening) {
-      shouldKeepListeningRef.current = false;
-      if (restartTimerRef.current) {
-        window.clearTimeout(restartTimerRef.current);
-        restartTimerRef.current = null;
-      }
-      try { recog?.stop(); } catch {}
-      setIsListening(false);
+    if (voiceStatus === 'listening') {
+      ctrl.stop();
       return;
     }
 
-    // Prefer continuous Web SpeechRecognition so mic never shuts off mid-sentence
-    if (recog) {
-      setErrorMessage(null);
-      shouldKeepListeningRef.current = true;
-      try {
-        recog.lang = navigator.language || 'en-IN';
-        recog.start();
-        setIsListening(true);
-        return;
-      } catch {
-        shouldKeepListeningRef.current = false;
-      }
+    setErrorMessage(null);
+    ctrl.setBuffer(promptText);
+    const hasWebSpeech = Boolean(
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    );
+    if (hasWebSpeech && ctrl.start()) {
+      return;
     }
 
-    // Fallback to native Android speech recognizer (with extended silence timeout)
-    if (triggerAndroidVoice('')) {
+    // Fallback to native Android speech recognizer with extended silence tolerance & selected lang
+    if (triggerAndroidVoice(voiceLang)) {
       setErrorMessage(null);
       return;
     }
 
     setErrorMessage('Voice recognition is unavailable in this browser. Enter details manually.');
+  };
+
+  const pauseOrResumeMic = () => {
+    const ctrl = voiceCtrlRef.current;
+    if (!ctrl) return;
+    if (voiceStatus === 'listening') {
+      ctrl.pause();
+    } else {
+      setErrorMessage(null);
+      ctrl.setBuffer(promptText);
+      ctrl.resume();
+    }
+  };
+
+  const toggleVoiceLang = () => {
+    const next: VoiceLang = voiceLang === 'en-IN' ? 'hi-IN' : 'en-IN';
+    voiceCtrlRef.current?.setLang(next);
+    setVoiceLang(next);
+  };
+
+  const clearVoicePrompt = () => {
+    voiceCtrlRef.current?.clear();
+    setPromptText('');
+    setVoiceInterim('');
+    setErrorMessage(null);
+    setDimensionProposal(null);
+    setInputSourceType('typed');
   };
 
   const commitGeneratedProject = (
@@ -876,12 +899,20 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
           promptText={promptText}
           onPromptChange={(val) => {
             setPromptText(val);
+            voiceCtrlRef.current?.setBuffer(val);
             if (!val.trim()) setInputSourceType('typed');
             setErrorMessage(null);
             setDimensionProposal(null);
           }}
           isListening={isListening}
+          voiceStatus={voiceStatus}
+          voiceLang={voiceLang}
+          voiceInterim={voiceInterim}
+          inactivitySecondsLeft={inactivitySecondsLeft}
           onToggleMic={toggleMic}
+          onPauseOrResumeMic={pauseOrResumeMic}
+          onToggleVoiceLang={toggleVoiceLang}
+          onClearPrompt={clearVoicePrompt}
           onGenerate={handleGenerate}
           errorMessage={errorMessage}
           dimensionProposal={dimensionProposal}

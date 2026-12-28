@@ -35,6 +35,10 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        ndk {
+            // Ship ARM architectures only (exclude x86/x86_64 emulator bloat)
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -62,7 +66,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             val hasReleaseKeystore = signingConfigs.getByName("release").storeFile?.exists() == true
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")

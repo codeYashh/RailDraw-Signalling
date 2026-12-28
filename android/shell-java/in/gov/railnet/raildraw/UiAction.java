@@ -91,11 +91,12 @@ class UiAction implements Runnable {
                 Intent intent = new Intent("android.speech.action.RECOGNIZE_SPEECH");
                 intent.putExtra("android.speech.extra.LANGUAGE_MODEL", "free_form");
                 intent.putExtra("android.speech.extra.LANGUAGE", (text != null && !text.isEmpty()) ? text : "en-IN");
-                intent.putExtra("android.speech.extra.PROMPT", "Speak your signalling cable route...");
-                // Keep microphone patient during thinking pauses (60 seconds)
-                intent.putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 60000L);
-                intent.putExtra("android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS", 60000L);
-                intent.putExtra("android.speech.extra.SPEECH_INPUT_MINIMUM_LENGTH_MILLIS", 60000L);
+                intent.putExtra("android.speech.extra.PARTIAL_RESULTS", true);
+                intent.putExtra("android.speech.extra.PROMPT", "Listening... take your time");
+                // Longest silence tolerance hints (8-10s); continuous loop handles restarts
+                intent.putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 10000L);
+                intent.putExtra("android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS", 9000L);
+                intent.putExtra("android.speech.extra.SPEECH_INPUT_MINIMUM_LENGTH_MILLIS", 8000L);
                 activity.startActivityForResult(intent, MainActivity.REQ_VOICE_INPUT);
             } else if (mode == MODE_EXIT) {
                 if (activity != null) {

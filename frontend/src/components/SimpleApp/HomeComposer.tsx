@@ -14,7 +14,14 @@ interface HomeComposerProps {
   promptText: string;
   onPromptChange: (value: string) => void;
   isListening: boolean;
+  voiceStatus?: 'idle' | 'listening' | 'paused' | 'error';
+  voiceLang?: 'en-IN' | 'hi-IN';
+  voiceInterim?: string;
+  inactivitySecondsLeft?: number | null;
   onToggleMic: () => void;
+  onPauseOrResumeMic?: () => void;
+  onToggleVoiceLang?: () => void;
+  onClearPrompt?: () => void;
   onGenerate: () => void;
   errorMessage: string | null;
   dimensionProposal: DimensionProposal | null;
@@ -35,7 +42,14 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
   promptText,
   onPromptChange,
   isListening,
+  voiceStatus = 'idle',
+  voiceLang = 'en-IN',
+  voiceInterim = '',
+  inactivitySecondsLeft = null,
   onToggleMic,
+  onPauseOrResumeMic,
+  onToggleVoiceLang,
+  onClearPrompt,
   onGenerate,
   errorMessage,
   dimensionProposal,
@@ -165,11 +179,75 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
               className="w-full glass-input rounded-2xl p-4 sm:p-5 text-sm sm:text-base text-ink-primary placeholder:text-ink-muted resize-none leading-relaxed focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-medium"
             />
 
-            {/* Listening Indicator with Rounded Pulse */}
-            {isListening && (
-              <div className="mt-3 px-4 py-2.5 rounded-full bg-status-error-bg/80 border border-status-error-border text-status-error text-xs font-semibold flex items-center gap-2 animate-pulse backdrop-blur-md">
-                <Radio className="w-4 h-4 shrink-0 animate-spin" />
-                <span>Listening... speak route details in English or Hindi...</span>
+            {/* Live Listening / Paused Indicator with Partial Preview & Controls */}
+            {(isListening || voiceStatus === 'paused') && (
+              <div className="mt-3 space-y-2">
+                <div
+                  className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 backdrop-blur-md ${
+                    isListening
+                      ? 'bg-status-error-bg/80 border-status-error-border text-status-error'
+                      : 'bg-amber-500/10 border-amber-500/35 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Radio className={`w-4 h-4 shrink-0 ${isListening ? 'animate-spin' : ''}`} />
+                    <span className="truncate">
+                      {isListening
+                        ? inactivitySecondsLeft !== null
+                          ? `Listening… auto-stop in ${inactivitySecondsLeft}s`
+                          : 'Listening… take your time'
+                        : 'Paused — tap Resume to continue'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onPauseOrResumeMic && (
+                      <button
+                        type="button"
+                        onClick={onPauseOrResumeMic}
+                        className="px-2.5 py-1 rounded-full bg-surface-card border border-line/70 text-ink-primary text-[11px] font-bold hover:bg-surface-hover"
+                      >
+                        {isListening ? 'Pause' : 'Resume'}
+                      </button>
+                    )}
+                    {onToggleVoiceLang && (
+                      <button
+                        type="button"
+                        onClick={onToggleVoiceLang}
+                        className="px-2 py-1 rounded-full bg-surface-card border border-line/70 text-primary text-[11px] font-bold hover:bg-surface-hover"
+                        title="Switch voice language between English (India) and Hindi"
+                      >
+                        {voiceLang === 'hi-IN' ? 'हिं' : 'EN'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {voiceInterim && (
+                  <p className="px-3 text-xs italic text-ink-muted">
+                    Hearing: “{voiceInterim}”
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Quick Language & Clear Bar when idle with text */}
+            {!isListening && voiceStatus !== 'paused' && hasPrompt && onClearPrompt && (
+              <div className="mt-2.5 flex items-center justify-end gap-2">
+                {onToggleVoiceLang && (
+                  <button
+                    type="button"
+                    onClick={onToggleVoiceLang}
+                    className="px-2.5 py-1 rounded-full border border-line/70 bg-surface-card text-[11px] font-bold text-primary hover:bg-surface-hover"
+                  >
+                    Voice: {voiceLang === 'hi-IN' ? 'Hindi' : 'English (IN)'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClearPrompt}
+                  className="px-2.5 py-1 rounded-full border border-line/70 bg-surface-card text-[11px] font-bold text-ink-muted hover:text-status-error hover:border-status-error-border"
+                >
+                  Clear
+                </button>
               </div>
             )}
 

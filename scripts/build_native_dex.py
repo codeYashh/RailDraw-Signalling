@@ -128,7 +128,10 @@ package android.content;
 public interface SharedPreferences {
     public interface Editor {
         Editor putBoolean(String key, boolean value);
+        Editor putString(String key, String value);
+        Editor putLong(String key, long value);
         void apply();
+        boolean commit();
     }
     Editor edit();
     boolean getBoolean(String key, boolean defValue);
@@ -186,6 +189,7 @@ public class Intent {
     public Uri getData() { return null; }
     public Intent putExtra(String name, String value) { return this; }
     public Intent putExtra(String name, long value) { return this; }
+    public Intent putExtra(String name, boolean value) { return this; }
     public Intent putExtra(String name, Parcelable value) { return this; }
     public <T extends Parcelable> T getParcelableExtra(String name) { return null; }
     public <T> T getParcelableExtra(String name, Class<T> clazz) { return null; }
@@ -309,6 +313,7 @@ public class Activity extends Context {
     protected void onNewIntent(Intent intent) {}
     public void setIntent(Intent newIntent) {}
     public Intent getIntent() { return null; }
+    protected void onPause() {}
     protected void onResume() {}
     public void setContentView(View view) {}
     public void finishAffinity() {}
