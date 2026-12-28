@@ -27,7 +27,25 @@ export function renderSvgToDataUrl(
       img.onload = () => {
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        // Preserve SVG intrinsic aspect ratio (960x600) cleanly without clipping or stretching
+        const srcW = img.naturalWidth || 960;
+        const srcH = img.naturalHeight || 600;
+        const srcAspect = srcW / Math.max(1, srcH);
+        const dstAspect = width / Math.max(1, height);
+        let drawW = width;
+        let drawH = height;
+        let offsetX = 0;
+        let offsetY = 0;
+        if (srcAspect > dstAspect) {
+          drawH = Math.round(width / srcAspect);
+          offsetY = Math.round((height - drawH) / 2);
+        } else {
+          drawW = Math.round(height * srcAspect);
+          offsetX = Math.round((width - drawW) / 2);
+        }
+        ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
         urlApi.revokeObjectURL(blobUrl);
         resolve(canvas.toDataURL(mime, quality));
       };

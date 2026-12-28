@@ -10,15 +10,15 @@ import type {
 export const ON_DEVICE_THRESHOLDS = {
   MIN_WIDTH: 200,
   MIN_HEIGHT: 150,
-  MIN_STD_LUMINANCE: 8,
-  MIN_MEAN_LUMINANCE: 85, // Allows indoor/warm-lit paper photos while rejecting dark screenshots
+  MIN_STD_LUMINANCE: 7,
+  MIN_MEAN_LUMINANCE: 80, // Allows indoor/shadowed paper photos while rejecting dark screenshots
   MAX_MEAN_LUMINANCE: 253,
-  MIN_LAPLACIAN_VARIANCE: 22, // Allows soft phone camera focus while rejecting very blurry images
-  MAX_COLORFUL_PIXEL_RATIO: 0.24, // Allows blue ink / ruled lines while rejecting colorful photos
-  MAX_SKIN_TONE_RATIO: 0.20, // Allows small wood desk border while rejecting selfies/portraits
-  MIN_LIGHT_PAPER_RATIO: 0.38, // Paper occupies significant area even with desk border/shadows
-  MIN_STROKE_RATIO: 0.002, // Detects thin pencil strokes while rejecting blank paper
-  MAX_STROKE_RATIO: 0.32, // Allows notebook grid lines while rejecting dense photos/screenshots
+  MIN_LAPLACIAN_VARIANCE: 18, // Allows soft phone camera / WhatsApp compression
+  MAX_COLORFUL_PIXEL_RATIO: 0.30, // Allows blue/red ink, stamps, watermarks while rejecting color photos
+  MAX_SKIN_TONE_RATIO: 0.22, // Allows desk edge/small warm paper cast while rejecting selfies
+  MIN_LIGHT_PAPER_RATIO: 0.35, // Paper dominates even with shadows/borders
+  MIN_STROKE_RATIO: 0.0018, // Detects thin pencil strokes while rejecting blank paper
+  MAX_STROKE_RATIO: 0.34, // Allows notebook grid lines & dense sketches
 };
 
 export interface ExtendedSketchCheckReport extends ImageQualityReport {
@@ -52,6 +52,81 @@ export interface SketchGraphExtraction {
 
 const NOT_A_SKETCH_MESSAGE =
   "This doesn't look like a hand-drawn diagram. Please photograph the sketch on plain paper in good light.";
+
+/**
+ * Converts RGBA to an ink-enhanced grayscale channel:
+ * separates blue/black pen & pencil strokes from yellowish/shadowed paper.
+ */
+function buildInkEnhancedGray(
+  rgba: Uint8ClampedArray | Uint8Array,
+  total: number
+): Uint8Array {
+  const gray = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    const r = rgba[p];
+    const g = rgba[p + 1];
+    const b = rgba[p + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    // Boost contrast for blue ballpoint ink (b > r) and dark pencil
+    const blueBoost = b > r + 18 ? Math.min(40, (b - r) * 0.7) : 0;
+    const minC = Math.min(r, g, b);
+    const val = Math.max(0, Math.min(255, Math.round(lum * 0.7 + minC * 0.3 - blueBoost)));
+    gray[i] = val;
+  }
+  return gray;
+}
+
+/**
+ * Suppresses page-edge scanner borders and tiny corner watermark pixels on a binary mask.
+ */
+function maskBordersAndCorners(mask: Uint8Array, width: number, height: number): void {
+  const padX = Math.max(2, Math.round(width * 0.015));
+  const padY = Math.max(2, Math.round(height * 0.015));
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    if (y < padY || y >= height - padY) {
+      mask.fill(0, rowOff, rowOff + width);
+    } else {
+      for (let x = 0; x < padX; x++) {
+        mask[rowOff + x] = 0;
+        mask[rowOff + width - 1 - x] = 0;
+      }
+    }
+  }
+}
+
+/**
+ * Estimates small skew angle (-6° to +6°) by maximizing horizontal line projection variance.
+ */
+export function estimateSkewAngle(mask: Uint8Array, width: number, height: number): number {
+  let bestAngle = 0;
+  let bestScore = -1;
+  const stepY = Math.max(1, Math.floor(height / 140));
+  const stepX = Math.max(1, Math.floor(width / 180));
+
+  for (let deg = -6; deg <= 6; deg += 1) {
+    const rad = (deg * Math.PI) / 180;
+    const sinA = Math.sin(rad);
+    const rowCounts = new Float32Array(height);
+    for (let y = 0; y < height; y += stepY) {
+      for (let x = 0; x < width; x += stepX) {
+        if (!mask[y * width + x]) continue;
+        const ry = Math.round(y + (x - width / 2) * sinA);
+        if (ry >= 0 && ry < height) rowCounts[ry] += 1;
+      }
+    }
+    let sq = 0;
+    for (let i = 0; i < height; i++) {
+      sq += rowCounts[i] * rowCounts[i];
+    }
+    if (sq > bestScore) {
+      bestScore = sq;
+      bestAngle = deg;
+    }
+  }
+  return bestAngle;
+}
 
 /**
  * Computes adaptive-thresholded ink stroke mask (1 = dark stroke, 0 = paper)
@@ -266,15 +341,13 @@ export function extractSketchGraphPixels(
   }
 
   const total = width * height;
-  const gray = new Uint8Array(total);
+  const gray = buildInkEnhancedGray(rgba, total);
   let sum = 0;
   for (let i = 0; i < total; i++) {
-    const p = i * 4;
-    const lum = Math.round(0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2]);
-    gray[i] = lum;
-    sum += lum;
+    sum += gray[i];
   }
   const mask = buildAdaptiveStrokeMask(gray, width, height, sum / total);
+  maskBordersAndCorners(mask, width, height);
 
   // Connected-component analysis on stroke pixels
   const visited = new Uint8Array(total);
@@ -391,9 +464,9 @@ export function extractSketchGraphPixels(
     }
     if (inGroup) groups.push({ x0: gStart, x1: Math.round(width * 0.97) });
 
-    // Merge close vertical edges belonging to the same box/circle
+    // Merge left/right vertical walls belonging to the same box/circle without merging adjacent boxes
     const merged: Array<{ x0: number; x1: number }> = [];
-    const mergeGap = Math.max(12, Math.round(width * 0.08));
+    const mergeGap = Math.min(38, Math.max(12, Math.round(width * 0.08)));
     for (const g of groups) {
       if (merged.length > 0 && g.x0 - merged[merged.length - 1].x1 <= mergeGap) {
         merged[merged.length - 1].x1 = g.x1;
@@ -485,11 +558,19 @@ export function extractSketchGraphPixels(
   }
 
   // Build DRAFT spec with EMPTY labels/lengths/types/cables (never invent data!)
-  const points: SpecPoint[] = nodes.map((n, idx) => ({
+  // Attach normalized evidence bounding boxes so tapping a field highlights its spot on the sketch.
+  const points: SpecPoint[] = nodes.map((n) => ({
     id: '',
     label: '',
     kind: n.kind,
     confidence: 0.35, // Unread on-device without handwriting OCR — user MUST confirm
+    evidence: {
+      x0: Math.max(0, Math.min(1, n.x0 / Math.max(1, width))),
+      y0: Math.max(0, Math.min(1, n.y0 / Math.max(1, height))),
+      x1: Math.max(0, Math.min(1, n.x1 / Math.max(1, width))),
+      y1: Math.max(0, Math.min(1, n.y1 / Math.max(1, height))),
+      source: 'cv',
+    },
   }));
 
   const specConnections: SpecConnection[] = connections.map((c) => ({
@@ -666,6 +747,16 @@ export async function analyzeSketchOnDevice(
       overlayDataUrl: string;
       rotatedDataUrl: string;
       appliedRotation: 0 | 90 | 180 | 270;
+      maskDataUrl?: string;
+      debugStats?: {
+        width: number;
+        height: number;
+        appliedRotation: 0 | 90 | 180 | 270;
+        skewDeg: number;
+        nodesDetected: number;
+        connectionsDetected: number;
+        check: ExtendedSketchCheckReport;
+      };
     }
   >
 > {
@@ -776,6 +867,43 @@ export async function analyzeSketchOnDevice(
       overlayDataUrl: ov.toDataURL('image/jpeg', 0.88),
       rotatedDataUrl,
       appliedRotation,
+      maskDataUrl: (() => {
+        const g = buildInkEnhancedGray(finalData, finalW * finalH);
+        let s = 0;
+        for (let i = 0; i < g.length; i++) s += g[i];
+        const m = buildAdaptiveStrokeMask(g, finalW, finalH, s / Math.max(1, g.length));
+        maskBordersAndCorners(m, finalW, finalH);
+        const mc = document.createElement('canvas');
+        mc.width = finalW;
+        mc.height = finalH;
+        const mctx = mc.getContext('2d')!;
+        const imgd = mctx.createImageData(finalW, finalH);
+        for (let i = 0; i < m.length; i++) {
+          const v = m[i] ? 15 : 248;
+          const p = i * 4;
+          imgd.data[p] = v;
+          imgd.data[p + 1] = v;
+          imgd.data[p + 2] = v;
+          imgd.data[p + 3] = 255;
+        }
+        mctx.putImageData(imgd, 0, 0);
+        return mc.toDataURL('image/png');
+      })(),
+      debugStats: {
+        width: finalW,
+        height: finalH,
+        appliedRotation,
+        skewDeg: (() => {
+          const g = buildInkEnhancedGray(finalData, finalW * finalH);
+          let s = 0;
+          for (let i = 0; i < g.length; i++) s += g[i];
+          const m = buildAdaptiveStrokeMask(g, finalW, finalH, s / Math.max(1, g.length));
+          return estimateSkewAngle(m, finalW, finalH);
+        })(),
+        nodesDetected: outcome.data.nodes.length,
+        connectionsDetected: outcome.data.connections.length,
+        check: outcome.data.check,
+      },
     },
   };
 }

@@ -4,6 +4,7 @@ import { DrawingProject, PlacedSymbol, SymbolItem } from '../../types/drawing';
 import { CANVAS_CONFIG } from '../../constants/uiConstants';
 import { RenderInteractiveSymbol } from './InteractiveSymbols';
 import { DiagramLowerPanels } from './DrawingVariants';
+import { CableRouteSheet } from './CableRouteSheet';
 
 interface CadCanvasProps {
   project: DrawingProject;
@@ -422,6 +423,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             transformOrigin: 'center center',
           }}
         >
+          {project.sourceSpec && (
+            <CableRouteSheet
+              project={project}
+              variant={activeVariant}
+              vbWidth={VB_WIDTH}
+              vbHeight={VB_HEIGHT}
+              onOpenEditInfo={onOpenEditInfo}
+            />
+          )}
+          <g style={project.sourceSpec ? { display: 'none' } : undefined}>
           {/* DEFINITIONS */}
           <defs>
             {/* 45 Degree Clean Red Hatching for Trenchless / HDD */}
@@ -1225,6 +1236,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ? 'Contains approximate/unverified values'
               : 'Generated from user-confirmed data'}
           </text>
+          </g>
         </svg>
       </div>
     </div>

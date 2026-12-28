@@ -14,9 +14,11 @@ import type {
   SpecConnection,
   SpecPoint,
   SpecSegment,
+  SpecSummaryEntry,
   SpecValidationResult,
 } from '../types/spec';
 import { createEmptyProject, LAYING_METHODS } from '../constants/railwayData.ts';
+import { lookupAbbreviation } from './abbreviationMap.ts';
 
 const FIELD_CONFIDENCE_THRESHOLD = 0.6;
 
@@ -105,12 +107,18 @@ export function normalizeLayingMethod(raw: string | null | undefined): LayingMet
   if (t === 'gi' || t.includes('gi pipe') || t.includes('जीआई')) return 'GI Pipe';
   if (
     t === 'nt' ||
+    t === 'ot' ||
+    t.includes('open trench') ||
     t.includes('trench') ||
     t.includes('ट्रेंच') ||
     t.includes('खाई') ||
     t.includes('मिट्टी')
   ) {
     return 'Normal Trenching';
+  }
+  const abbrMatch = lookupAbbreviation(raw);
+  if (abbrMatch?.layingMethod) {
+    return abbrMatch.layingMethod;
   }
   return null;
 }
@@ -616,6 +624,38 @@ export function validateDiagramSpec(spec: DiagramSpec): SpecValidationResult {
     }
   }
 
+  // Cross-check against handwritten summary block entries (never silently fix numbers)
+  let summaryTotalMismatch: SpecValidationResult['summaryTotalMismatch'] = null;
+  if (spec.summary_entries && spec.summary_entries.length > 0) {
+    for (const entry of spec.summary_entries) {
+      if (entry.components_m.length >= 2 && entry.total_m !== null) {
+        const compSum = Math.round(entry.components_m.reduce((a, b) => a + b, 0) * 100) / 100;
+        if (Math.abs(compSum - entry.total_m) > 0.5) {
+          const msg = `Summary "${entry.label}" components add up to ${compSum} m, but written total is ${entry.total_m} m.`;
+          inconsistencies.push(msg);
+          warnings.push(msg);
+        }
+      }
+      if (
+        computedSum !== null &&
+        entry.total_m !== null &&
+        (entry.normalized_type === 'trench' || entry.normalized_type === 'other') &&
+        Math.abs(computedSum - entry.total_m) > 0.5
+      ) {
+        const diff = Math.round((computedSum - entry.total_m) * 100) / 100;
+        summaryTotalMismatch = {
+          label: entry.label,
+          summaryTotal: entry.total_m,
+          segmentSum: computedSum,
+          diff,
+        };
+        const msg = `Drawing segments sum (${computedSum} m) does not match summary "${entry.label}" (${entry.total_m} m) — diff ${diff > 0 ? '+' : ''}${diff} m.`;
+        inconsistencies.push(msg);
+        warnings.push(msg);
+      }
+    }
+  }
+
   const fc = spec.field_confidence;
   if (spec.points.some((p) => p.confidence < FIELD_CONFIDENCE_THRESHOLD) || (spec.points.length > 0 && fc.points < FIELD_CONFIDENCE_THRESHOLD)) {
     lowConfidenceFields.push('points');
@@ -668,6 +708,7 @@ export function validateDiagramSpec(spec: DiagramSpec): SpecValidationResult {
     hasUnverifiedValues,
     summaryMessage,
     computedSegmentSum: computedSum,
+    summaryTotalMismatch,
   };
 }
 
@@ -914,8 +955,167 @@ export function buildProjectFromSpec(spec: DiagramSpec): DrawingProject {
     (totalLen > 0
       ? `CABLE ROUTE PLAN BETWEEN ${startNode.id} AND ${endNode.id} (${totalLen} m)`
       : `CABLE ROUTE PLAN BETWEEN ${startNode.id} AND ${endNode.id}`);
-  project.metadata.drawingNumber = `${shortFrom}-${shortTo}/${year}/01`;
+  project.metadata.drawingNumber = spec.metadata?.drawing_number || `${shortFrom}-${shortTo}/${year}/01`;
+  project.metadata.date = spec.metadata?.date || project.metadata.date;
+  project.metadata.preparedBy = spec.metadata?.drawn_by || spec.metadata?.cable_jointer || project.metadata.preparedBy;
   project.settings.customNotes = [footerNote, ...spec.labels_notes];
+  project.sourceSpec = spec;
 
   return project;
+}
+
+/**
+ * Parses engineering sum expressions such as:
+ *   "14+45+30+196 = 285 mtrs"
+ *   "150 + 160 + 40 = 350 m"
+ *   "14+45+30+196 mts"
+ */
+export function parseEngineeringSum(raw: string): {
+  components: number[];
+  writtenTotal: number | null;
+  computedSum: number;
+  unit: string;
+} | null {
+  const cleaned = normalizeDevanagariDigits(raw).trim();
+  const match = cleaned.match(
+    /(\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)+)(?:\s*=\s*(\d+(?:\.\d+)?))?\s*(km|kms|mtrs?|mts?|meters?|metres?|m|cm)?/i
+  );
+  if (!match) return null;
+  const parts = match[1]
+    .split('+')
+    .map((p) => parseFloat(p.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (parts.length < 2) return null;
+  const unitRaw = (match[3] || 'm').toLowerCase();
+  const factor = unitRaw.startsWith('km') ? 1000 : unitRaw === 'cm' ? 0.01 : 1;
+  const components = parts.map((n) => Math.round(n * factor * 100) / 100);
+  const computedSum = Math.round(components.reduce((a, b) => a + b, 0) * 100) / 100;
+  const writtenTotal = match[2] ? Math.round(parseFloat(match[2]) * factor * 100) / 100 : null;
+  return { components, writtenTotal, computedSum, unit: unitRaw };
+}
+
+/**
+ * Parses handwritten summary / quantities block lines such as:
+ *   "Trench = 350 mtrs"
+ *   "Cable = 285 m"
+ *   "TL: 150+160+40 = 350 m"
+ *   "6 Quad Cable = 210 m"
+ */
+export function parseSummaryBlock(summaryText: string): SpecSummaryEntry[] {
+  if (!summaryText || !summaryText.trim()) return [];
+  const lines = summaryText
+    .split(/\r?\n|;/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const entries: SpecSummaryEntry[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const sumParsed = parseEngineeringSum(rawLine);
+    const singleMatch = rawLine.match(
+      /^([A-Za-z0-9\s./-]+?)\s*[:=\-]\s*(\d+(?:\.\d+)?)\s*(km|kms|mtrs?|mts?|meters?|metres?|m|cm)?\b/i
+    );
+
+    if (!sumParsed && !singleMatch) continue;
+
+    const labelPart = (singleMatch ? singleMatch[1] : rawLine.split(/[:=]/)[0] || 'Summary').trim();
+    const low = labelPart.toLowerCase();
+    let normalizedType: SpecSummaryEntry['normalized_type'] = 'other';
+    const maybeMethod = normalizeLayingMethod(labelPart);
+    if (low === 'trench' || low === 'total' || low.startsWith('total ') || low === 'total trench') {
+      normalizedType = 'trench';
+    } else if (maybeMethod) {
+      normalizedType = maybeMethod;
+    } else if (low.includes('cable') || low.includes('quad') || low.includes('ofc')) {
+      normalizedType = 'cable';
+    } else if (low.includes('trench') || low.includes('total')) {
+      normalizedType = 'trench';
+    }
+
+    const totalM = sumParsed
+      ? sumParsed.writtenTotal ?? sumParsed.computedSum
+      : singleMatch
+        ? Math.round(
+            parseFloat(singleMatch[2]) *
+              ((singleMatch[3] || '').toLowerCase().startsWith('km')
+                ? 1000
+                : (singleMatch[3] || '').toLowerCase() === 'cm'
+                  ? 0.01
+                  : 1) *
+              100
+          ) / 100
+        : null;
+
+    entries.push({
+      id: `sum-${i + 1}`,
+      label: labelPart,
+      normalized_type: normalizedType,
+      components_m: sumParsed ? sumParsed.components : totalM !== null ? [totalM] : [],
+      total_m: totalM,
+      raw_line: rawLine,
+      confidence: 0.85,
+    });
+  }
+  return entries;
+}
+
+/**
+ * Merges the three extraction sources:
+ *  (a) CV graph structure (nodes, connections, landmarks)
+ *  (b) OCR / typed text labels near elements
+ *  (c) Handwritten summary / notes block
+ * Never invents missing values; highlights mismatches as non-blocking warnings.
+ */
+export function mergeSketchSources(
+  cvSpec: DiagramSpec,
+  labelsText: string = '',
+  summaryText: string = ''
+): DiagramSpec {
+  const merged: DiagramSpec = {
+    ...cvSpec,
+    points: cvSpec.points.map((p) => ({ ...p })),
+    connections: cvSpec.connections.map((c) => ({ ...c })),
+    segments: cvSpec.segments.map((s) => ({ ...s })),
+    cables: cvSpec.cables.map((c) => ({ ...c })),
+    labels_notes: [...cvSpec.labels_notes],
+    summary_entries: [...(cvSpec.summary_entries || [])],
+  };
+
+  if (labelsText.trim()) {
+    const textSpec = extractSpecFromTextDeterministic(labelsText, 'typed');
+    if (merged.points.every((p) => !p.id.trim()) && textSpec.points.length > 0) {
+      merged.points = textSpec.points.map((p, idx) => ({
+        ...p,
+        evidence: cvSpec.points[idx]?.evidence,
+      }));
+    }
+    if (textSpec.segments.length > 0) {
+      merged.segments = textSpec.segments;
+    }
+    if (textSpec.cables.length > 0) {
+      merged.cables = textSpec.cables;
+    }
+    if (textSpec.total_distance_m !== null) {
+      merged.total_distance_m = textSpec.total_distance_m;
+    }
+    if (textSpec.railway_zone) merged.railway_zone = textSpec.railway_zone;
+  }
+
+  if (summaryText.trim()) {
+    const summaryEntries = parseSummaryBlock(summaryText);
+    if (summaryEntries.length > 0) {
+      merged.summary_entries = summaryEntries;
+      merged.labels_notes.push(
+        ...summaryEntries.map((e) => `${e.label}: ${e.total_m ?? '?'} m`)
+      );
+      if (merged.total_distance_m === null) {
+        const trenchEntry = summaryEntries.find((e) => e.normalized_type === 'trench');
+        if (trenchEntry && trenchEntry.total_m !== null) {
+          merged.total_distance_m = trenchEntry.total_m;
+        }
+      }
+    }
+  }
+
+  return merged;
 }

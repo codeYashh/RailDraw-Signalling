@@ -121,6 +121,8 @@ export interface DrawingProject {
   placedSymbols?: PlacedSymbol[];
   createdAt?: string;
   updatedAt?: string;
+  /** Original structured extraction spec (offsets, landmarks, summary, branches, evidence) */
+  sourceSpec?: import('./spec').DiagramSpec;
 }
 
 export interface AnchorPoint {

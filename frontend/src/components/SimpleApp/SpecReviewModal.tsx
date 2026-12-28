@@ -18,8 +18,14 @@ import { DiagramSpec, SpecCable, SpecPoint, SpecSegment } from '../../types/spec
 import {
   balanceSegmentsToTotal,
   buildProjectFromSpec,
+  parseSummaryBlock,
   validateDiagramSpec,
 } from '../../services/diagramPipeline';
+import {
+  AbbreviationEntry,
+  loadAbbreviations,
+  saveAbbreviations,
+} from '../../services/abbreviationMap';
 import { CABLE_TYPES, CORE_COUNTS, LAYING_METHODS } from '../../constants/railwayData';
 import { Button } from '../ui/Button';
 
@@ -59,6 +65,11 @@ export const SpecReviewModal: React.FC<SpecReviewModalProps> = ({
 }) => {
   const [spec, setSpec] = useState<DiagramSpec | null>(initialSpec);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [activeEvidence, setActiveEvidence] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [summaryText, setSummaryText] = useState<string>('');
+  const [showAbbrs, setShowAbbrs] = useState<boolean>(false);
+  const [abbrs, setAbbrs] = useState<AbbreviationEntry[]>(() => loadAbbreviations());
+  const [newAbbr, setNewAbbr] = useState<{ abbr: string; meaning: string }>({ abbr: '', meaning: '' });
 
   useEffect(() => {
     if (isOpen && initialSpec) {
@@ -267,12 +278,23 @@ export const SpecReviewModal: React.FC<SpecReviewModalProps> = ({
                 )}
               </div>
               {previewImageUrl ? (
-                <div className="bg-[#0B121B] flex items-center justify-center max-h-[260px] overflow-hidden">
+                <div className="bg-[#0B121B] flex items-center justify-center max-h-[260px] overflow-hidden relative">
                   <img
                     src={previewImageUrl}
                     alt="Uploaded sketch with detected nodes"
                     className="max-h-[260px] w-full object-contain"
                   />
+                  {activeEvidence && (
+                    <div
+                      className="absolute border-2 border-amber-400 bg-amber-400/20 rounded pointer-events-none"
+                      style={{
+                        left: `${Math.round(activeEvidence.x0 * 100)}%`,
+                        top: `${Math.round(activeEvidence.y0 * 100)}%`,
+                        width: `${Math.max(4, Math.round((activeEvidence.x1 - activeEvidence.x0) * 100))}%`,
+                        height: `${Math.max(4, Math.round((activeEvidence.y1 - activeEvidence.y0) * 100))}%`,
+                      }}
+                    />
+                  )}
                 </div>
               ) : (
                 <div className="p-3 text-ink-secondary whitespace-pre-wrap leading-relaxed max-h-[220px] overflow-y-auto">
@@ -318,6 +340,80 @@ export const SpecReviewModal: React.FC<SpecReviewModalProps> = ({
               </div>
             )}
 
+            {/* Summary / Handwritten Notes Cross-Check */}
+            <div className="rounded-2xl border border-line/60 bg-surface-subtle/40 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold uppercase tracking-wider text-[10px] text-ink-muted">
+                  Summary / Notes Block Cross-Check (optional)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAbbrs((v) => !v)}
+                  className="text-[10px] font-bold text-primary hover:underline"
+                >
+                  {showAbbrs ? 'Hide Abbreviations' : 'Edit Abbreviations'}
+                </button>
+              </div>
+              <textarea
+                rows={2}
+                value={summaryText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSummaryText(val);
+                  const parsed = parseSummaryBlock(val);
+                  setSpec({ ...spec, summary_entries: parsed });
+                }}
+                placeholder="e.g. TL: 150+160+40 = 350 mtrs&#10;Cable = 285 m"
+                className="w-full glass-input rounded-xl px-3 py-2 text-[11px] font-mono border border-line/70"
+              />
+              {showAbbrs && (
+                <div className="pt-2 border-t border-line/50 space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {abbrs.map((a, i) => (
+                      <span
+                        key={`${a.abbr}-${i}`}
+                        className="px-2 py-0.5 rounded-full bg-surface-card border border-line/60 text-[10px]"
+                      >
+                        <strong>{a.abbr}</strong> = {a.meaning}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="Abbr (e.g. BH)"
+                      value={newAbbr.abbr}
+                      onChange={(e) => setNewAbbr({ ...newAbbr, abbr: e.target.value })}
+                      className="w-24 glass-input rounded-lg px-2 py-1 text-[10px] border border-line/70"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Meaning"
+                      value={newAbbr.meaning}
+                      onChange={(e) => setNewAbbr({ ...newAbbr, meaning: e.target.value })}
+                      className="flex-1 glass-input rounded-lg px-2 py-1 text-[10px] border border-line/70"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newAbbr.abbr.trim() || !newAbbr.meaning.trim()) return;
+                        const next = [
+                          ...abbrs,
+                          { abbr: newAbbr.abbr.trim().toUpperCase(), meaning: newAbbr.meaning.trim(), category: 'other' as const },
+                        ];
+                        setAbbrs(next);
+                        saveAbbreviations(next);
+                        setNewAbbr({ abbr: '', meaning: '' });
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-primary text-white text-[10px] font-bold"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Locations / Points */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -350,6 +446,8 @@ export const SpecReviewModal: React.FC<SpecReviewModalProps> = ({
                       <input
                         type="text"
                         value={pt.id}
+                        onFocus={() => setActiveEvidence(pt.evidence || null)}
+                        onBlur={() => setActiveEvidence(null)}
                         onChange={(e) => updatePoint(idx, { id: e.target.value })}
                         placeholder={`Enter label for #${idx + 1} (e.g. L${idx + 1})`}
                         className={`flex-1 glass-input rounded-lg px-2.5 py-1.5 font-bold border ${

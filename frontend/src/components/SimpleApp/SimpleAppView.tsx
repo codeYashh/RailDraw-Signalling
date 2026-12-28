@@ -686,10 +686,6 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
   const handleShareAsImage = async () => {
     setIsShareSheetOpen(false);
     setIsBusyExport(true);
-    const shareTitle = `RailDraw Plan (${project.startNode.id} to ${project.endNode.id})`;
-    const shareCaption = `Indian Railways signalling cable route drawing (${project.startNode.id} to ${project.endNode.id})${
-      promptText ? `\n${promptText}` : ''
-    }`;
 
     try {
       const svg = document.querySelector('svg#rail-cad-canvas') as SVGSVGElement | null;
@@ -698,22 +694,24 @@ export const SimpleAppView: React.FC<SimpleAppViewProps> = ({
         return;
       }
 
+      // Render crisp full-resolution PNG (exact 960:600 ratio -> 2880x1800)
       const pngUrl = await renderSvgToDataUrl(
         svg,
-        CANVAS_CONFIG.PNG_EXPORT_WIDTH,
-        CANVAS_CONFIG.PNG_EXPORT_HEIGHT,
+        2880,
+        1800,
         'image/png',
         1.0
       );
       const fileName = `RailDraw_${project.startNode.id}_to_${project.endNode.id}_${Date.now()}.png`;
 
-      if (sharePngNatively(pngUrl, fileName, shareCaption)) return;
+      // Share ONLY the image (empty caption — no prompt or extra text, just like Gallery)
+      if (sharePngNatively(pngUrl, fileName, '')) return;
 
       const blob = await (await fetch(pngUrl)).blob();
       const file = new File([blob], fileName, { type: 'image/png' });
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
-          await navigator.share({ title: shareTitle, text: shareCaption, files: [file] });
+          await navigator.share({ files: [file] });
           return;
         } catch {
           return;

@@ -51,6 +51,9 @@ export const SketchImportModal: React.FC<SketchImportModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [workingUrl, setWorkingUrl] = useState<string | null>(null);
   const [overlayUrl, setOverlayUrl] = useState<string | null>(null);
+  const [maskUrl, setMaskUrl] = useState<string | null>(null);
+  const [debugStats, setDebugStats] = useState<Record<string, unknown> | null>(null);
+  const [showDebug, setShowDebug] = useState<boolean>(false);
   const [appliedRotation, setAppliedRotation] = useState<0 | 90 | 180 | 270>(0);
   const [draftSpec, setDraftSpec] = useState<DiagramSpec | null>(null);
   const [showReview, setShowReview] = useState<boolean>(false);
@@ -74,6 +77,8 @@ export const SketchImportModal: React.FC<SketchImportModalProps> = ({
 
       setWorkingUrl(outcome.data.rotatedDataUrl);
       setOverlayUrl(outcome.data.overlayDataUrl);
+      setMaskUrl(outcome.data.maskDataUrl || null);
+      setDebugStats(outcome.data.debugStats || null);
       setAppliedRotation(outcome.data.appliedRotation);
       setDraftSpec(outcome.data.spec);
       setStage('ready');
@@ -106,21 +111,33 @@ export const SketchImportModal: React.FC<SketchImportModalProps> = ({
 
   if (showReview && draftSpec) {
     return (
-      <SpecReviewModal
-        isOpen={true}
-        initialSpec={draftSpec}
-        previewImageUrl={overlayUrl || workingUrl || imageDataUrl}
-        rotationLabel={appliedRotation ? `Auto ${appliedRotation}° • Rotate` : 'Rotate 90°'}
-        onRotateImage={handleManualRotate}
-        onClose={() => {
-          setShowReview(false);
-          onClose();
-        }}
-        onConfirmProject={(project, summary, confirmedSpec) => {
-          setShowReview(false);
-          onGenerateProject(project, summary, confirmedSpec);
-        }}
-      />
+      <div className="contents">
+        <SpecReviewModal
+          isOpen={true}
+          initialSpec={draftSpec}
+          previewImageUrl={showDebug && maskUrl ? maskUrl : overlayUrl || workingUrl || imageDataUrl}
+          rotationLabel={appliedRotation ? `Auto ${appliedRotation}° • Rotate` : 'Rotate 90°'}
+          onRotateImage={handleManualRotate}
+          onClose={() => {
+            setShowReview(false);
+            onClose();
+          }}
+          onConfirmProject={(project, summary, confirmedSpec) => {
+            setShowReview(false);
+            onGenerateProject(project, summary, confirmedSpec);
+          }}
+        />
+        {debugStats && (
+          <button
+            type="button"
+            onClick={() => setShowDebug((v) => !v)}
+            className="fixed bottom-3 left-3 z-[60] px-2.5 py-1 rounded-full bg-black/70 text-[10px] font-mono text-white/80 hover:text-white border border-white/20"
+            title="Toggle hidden CV debug mask view"
+          >
+            {showDebug ? 'CV Mask ON' : 'CV Debug'}
+          </button>
+        )}
+      </div>
     );
   }
 

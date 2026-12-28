@@ -448,9 +448,9 @@ def build_dex(output_dex_path: str):
         )
 
         # 2. Compile our actual Android shell Java sources
+        # Note: ApkFileProvider & UpdateInstaller are intentionally excluded from classes.dex
+        # for Google Play Protect hardening (no REQUEST_INSTALL_PACKAGES / self-install dropper code).
         app_java = [
-            os.path.join(src_root, "in", "gov", "railnet", "raildraw", "ApkFileProvider.java"),
-            os.path.join(src_root, "in", "gov", "railnet", "raildraw", "UpdateInstaller.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "UiAction.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "AppWebViewClient.java"),
             os.path.join(src_root, "in", "gov", "railnet", "raildraw", "ShareIntentHandler.java"),

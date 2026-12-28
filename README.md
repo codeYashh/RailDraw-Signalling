@@ -15,13 +15,20 @@
 
 ---
 
-## 🆕 What's New in v1.8.4
+## 🆕 What's New in v1.8.4 (Latest Update)
 
-* **Hand Sketch to Route Plan**: Upload, drop, or share a photo of a rough hand-drawn sketch to automatically scan route lines, nodes, and crossings and generate a standards-compliant S&T CAD diagram.
-* **On-Device CV + Optional Gemini Vision**: Includes a client-side sketch analyzer and image quality checker, plus an optional Gemini Vision handwriting reader (using your own API key saved locally).
-* **Spec Review Flow**: Review and adjust extracted route specifications before rendering the final drawing (`SpecReviewModal`).
-* **Android Share Target**: Share sketch images directly into RailDraw from your gallery or camera app via `ACTION_SEND`, `ACTION_SEND_MULTIPLE`, or `ACTION_VIEW` (`image/*`).
-* **Automatic In-App Update Prompt**: Detects new GitHub releases on launch and resume with an in-app banner to download and install updates, with improved APK asset matching for CI-published builds.
+* **4 Distinct Cable Route Drawing Layouts**: Switch between 4 genuinely different views built from the exact same data (`CableRouteSheet.tsx`):
+  * **Standard**: Classic Indian Railways Cable Route Drawing with double-line `TRACK`, inverted-triangle OHE masts, dashed cable route, `QUANTITIES` box, `LEGEND & REMARKS` box, north arrow, and `NOT TO SCALE` footer.
+  * **Schematic**: Linear schematic strip with cumulative chainage ruler (`0 m → total`), rounded location pills, colour-coded segment bars with depth pills, laying-method breakdown, and route summary cards.
+  * **Detailed**: Full IRSEM engineering sheet with filing-margin double border, **Segment Schedule Table**, **Detail 'A' Trench Cross-Section**, and a formal bottom-right Title Block.
+  * **Blueprint**: High-contrast navy/white CAD blueprint with technical drafting grid and hatched crossings.
+* **Gallery-Style Crisp PNG Sharing**: Sharing a drawing to WhatsApp or other apps now sends **only the high-resolution `2880×1800` PNG image** — no prompt text or extra caption attached — with crisp aspect-preserved vector rasterization.
+* **Play Protect Hardened Android APK**: Removed `REQUEST_INSTALL_PACKAGES` permission and self-install/dropper bytecode (`ApkFileProvider`, `UpdateInstaller`) from the APK so it uses only minimal permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`). Update checks still run automatically on launch/resume and open the official GitHub release in your browser.
+* **Improved On-Device Hand Sketch Extraction**:
+  * Ink-enhanced grayscale with blue-pen channel boost and shadow-tolerant adaptive thresholding, plus scanner-border suppression and skew-angle estimation (`-6°` to `+6°`).
+  * **Engineering Notation & Summary Cross-Check**: Parses sums like `14+45+30+196 = 285 mtrs` and `150+160+40 = 350 m`, editable abbreviation table (`NT`, `OT`, `TL`, `GI`, `RCC`, etc.), and highlights summary-vs-segment mismatches as non-blocking warnings without silently altering numbers.
+  * **Evidence Highlighting & CV Debug Mask**: Focusing a location in Review highlights its detected bounding box on the sketch, and a subtle **CV Debug** toggle lets you inspect the adaptive threshold mask.
+* **Android Share Target**: Share sketch images directly into RailDraw from WhatsApp, Gallery, Files, or Drive via `ACTION_SEND`, `ACTION_SEND_MULTIPLE`, or `ACTION_VIEW` (`image/*`).
 
 ---
 
@@ -110,16 +117,16 @@ Signal/
 ├── frontend/                 # Vite + React + TypeScript + Tailwind CSS Frontend
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── Canvas/       # Master Vector SVG CAD Canvas Engine
+│   │   │   ├── Canvas/       # CableRouteSheet (4 layouts), CadCanvas & SVG engine
 │   │   │   ├── Wizard/       # 5-Step Signalling Wizard (Steps 1 to 5)
 │   │   │   ├── SymbolManager/# In-app Symbol Manager & Verification Tool
 │   │   │   ├── UpdateManager/# In-app OTA update modal & automatic prompt banner
 │   │   │   └── SimpleApp/    # Mobile-first CAD UI, Prompt Composer & Sketch Import/Review modals
-│   │   ├── services/         # API clients, on-device sketch CV, diagram pipeline, OTA & exporters
+│   │   ├── services/         # API clients, on-device sketch CV, abbreviations, pipeline & exporters
 │   │   └── types/            # TypeScript domain & spec schemas
 │   └── public/
 │       ├── symbols/          # Standard Indian Railways SVG symbol set
-│       ├── RailDraw.apk      # Latest Android APK copy for OTA distribution
+│       ├── RailDraw.apk      # Latest Play Protect hardened Android APK copy
 │       └── version.json      # Release metadata consumed by the app
 │
 ├── symbols/                  # Seeded data-driven SVG symbols (45+ symbols)
@@ -145,6 +152,7 @@ Signal/
 │   ├── test_diagram_pipeline.mjs # Diagram generation pipeline tests
 │   ├── test_ondevice_pipeline.mjs # On-device CV sketch pipeline tests
 │   ├── test_permissive_pipeline.mjs # Permissive sketch pipeline tests
+│   ├── test_sketch_accuracy_suite.mjs # Engineering sums, summary cross-check, rotation & shadow CV tests
 │   └── test_share_target.mjs # Share intent bridge tests
 │
 ├── version.json              # Root release manifest (v1.8.4)
@@ -223,6 +231,7 @@ Run the test suite to verify IRSEM rule validation and DXF generation:
 pytest tests/test_dxf_and_rules.py tests/test_backend_ai_and_no_fallback.py tests/test_share_manifest.py -v
 
 # Run frontend/pipeline Node tests
+node tests/test_sketch_accuracy_suite.mjs
 node tests/test_diagram_pipeline.mjs
 node tests/test_ondevice_pipeline.mjs
 node tests/test_permissive_pipeline.mjs

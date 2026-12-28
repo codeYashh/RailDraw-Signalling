@@ -9,6 +9,19 @@ import { savePdfNatively } from './androidBridge';
 export function serializeCleanSvg(svgElement: SVGSVGElement): string {
   const clone = svgElement.cloneNode(true) as SVGSVGElement;
   clone.querySelectorAll('[data-editor-ui="true"]').forEach((el) => el.remove());
+  // Ensure explicit xmlns, width, and height so Android WebView rasterizes at full crisp resolution
+  if (!clone.getAttribute('xmlns')) {
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  }
+  const vb = clone.getAttribute('viewBox') || '0 0 960 600';
+  const parts = vb.trim().split(/\s+/).map(Number);
+  const vbW = parts.length === 4 && parts[2] > 0 ? parts[2] : 960;
+  const vbH = parts.length === 4 && parts[3] > 0 ? parts[3] : 600;
+  clone.setAttribute('width', String(vbW));
+  clone.setAttribute('height', String(vbH));
+  clone.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  clone.style.transform = '';
+  clone.style.transformOrigin = '';
   return new XMLSerializer().serializeToString(clone);
 }
 

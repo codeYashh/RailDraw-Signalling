@@ -206,7 +206,8 @@ public class RailDrawBridge {
             if (bytes.length == 0) return "ERR:Empty image data";
             String safeName = sanitizeFileName(fileName, ".png");
             Uri imageUri = writePngToGallery(bytes, safeName);
-            String caption = shareText != null ? shareText : "RailDraw Signalling Drawing";
+            // Share ONLY the image (no default caption or prompt text — just like Gallery share)
+            String caption = (shareText != null && !shareText.trim().isEmpty()) ? shareText.trim() : null;
             activity.runOnUiThread(
                 new UiAction(UiAction.MODE_SHARE, activity, null, false, caption, "image/png", imageUri)
             );
@@ -525,32 +526,51 @@ public class RailDrawBridge {
         new Thread(new UpdateCheckRunnable(activity), "RailDraw-Update-Check").start();
     }
 
+    private static class OpenBrowserDoneRunnable implements Runnable {
+        private final WebView wv;
+
+        OpenBrowserDoneRunnable(WebView wv) {
+            this.wv = wv;
+        }
+
+        @Override
+        public void run() {
+            wv.evaluateJavascript(
+                "if(window.__onUpdateDownloadProgress){window.__onUpdateDownloadProgress(100,'Opened official GitHub release in browser.',true,false,'installing');}",
+                null
+            );
+        }
+    }
+
     @JavascriptInterface
     public String downloadAndInstallApk(final String apkUrl) {
         if (apkUrl == null || apkUrl.trim().isEmpty()) {
-            return "ERR:Missing APK URL";
+            return "ERR:Missing download URL";
         }
         if (!apkUrl.trim().startsWith("https://")) {
-            return "ERR:Only HTTPS update downloads are permitted";
+            return "ERR:Only HTTPS update links are permitted";
         }
-        boolean started = activity.startInAppApkDownload(apkUrl.trim());
-        return started ? "OK:STARTED" : "OK:ALREADY_RUNNING";
+        activity.openUpdateInBrowser(apkUrl.trim());
+        WebView wv = activity.getWebViewInstance();
+        if (wv != null) {
+            activity.runOnUiThread(new OpenBrowserDoneRunnable(wv));
+        }
+        return "OK:STARTED";
     }
 
     @JavascriptInterface
     public String retryPendingInstall() {
-        boolean launched = UpdateInstaller.retryPendingInstall(activity, activity.getWebViewInstance());
-        return launched ? "OK:LAUNCHED" : "ERR:No pending update APK found";
+        return "ERR:Updates download via system browser";
     }
 
     @JavascriptInterface
     public boolean canInstallPackages() {
-        return Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls();
+        return true;
     }
 
     @JavascriptInterface
     public void openInstallPermissionSettings() {
-        UpdateInstaller.openInstallPermissionSettings(activity);
+        // No self-install permission requested (Play Protect hardened)
     }
 
     @JavascriptInterface
